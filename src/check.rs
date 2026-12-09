@@ -78,13 +78,13 @@ fn first_line(msg: &str) -> String {
     msg.lines().next().unwrap_or_default().to_string()
 }
 
-/// Log in with no prompt and run `exit`, which sh, cmd and PowerShell all
+/// Log in with no prompt and run `exit 0`, which sh, cmd and PowerShell all
 /// have; on failure, why, in one line.
 fn login(host: &Host) -> Result<(), String> {
     let out = crate::remote::command("ssh")
         .args(["-o", "BatchMode=yes"])
         .args(["-o", &format!("ConnectTimeout={CONNECT_TIMEOUT}")])
-        .args([&host.name, "exit"])
+        .args([&host.name, "exit 0"])
         .stdin(Stdio::null())
         .output()
         .map_err(|e| errors::spawn("ssh", &e))?;
