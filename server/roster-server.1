@@ -173,6 +173,8 @@ While the Server is locked there is nothing to destroy and it stays locked.
 .BI "enroll " HOST "\fR [\fP\-\-scope \fIS\fP,...\fR] [\fP\-\-sudo\fR]\fP"
 Make the Linux Host
 .I HOST
+(for a Windows Host see
+.BR "WINDOWS CALLERS" )
 a Host Caller named
 .IR HOST ,
 over the Server's own ssh access: enroll runs
@@ -265,8 +267,7 @@ only when it changes, and the certificate only when it isn't today's.
 Lines and files written by roster or by the Mesh are never changed, and
 their marks are never matched.
 enroll refuses, with one line, a Host on the never-enroll list, a Password
-Host, an unreviewed Host, a Windows Host (not supported yet) and the Server
-itself.
+Host, an unreviewed Host and the Server itself.
 .TP
 .BI "enroll " HOST " \-\-undo"
 Take the Host back: its keys go into the revocation list and it leaves the
@@ -281,7 +282,8 @@ A Host that can't be reached is queued for cleanup, as with
 .BI "push " HOST
 Give the enrolled Host
 .I HOST
-today's certificate for each account (its login and root), signed for the
+today's certificate for each account (its login and root; a Windows
+Host's login), signed for the
 public keys the policy keeps and written to
 .I ~/.ssh/roster\-server/id_ed25519\-cert.pub
 there, as
@@ -524,7 +526,9 @@ while the Server is locked, and nothing after
 .IR pickup_keys ,
 and the key goes into the revocation list).
 .PP
-One-time setup, on the person's machine (Linux or WSL), with
+One-time setup, on the person's machine (Linux or WSL; Windows: see
+.BR "WINDOWS CALLERS" ),
+with
 .B roster\-remote
 installed (\fBmake install\fP puts it beside roster):
 .TP
@@ -575,6 +579,100 @@ when there is none or it has expired, and once more when sshd refuses the
 one it has; then it sends the command.
 While the Server is locked that fetch exits 75, and so does roster\-remote,
 without sending the command.
+.SH WINDOWS CALLERS
+A Windows machine is a Caller with Windows' own OpenSSH client
+.RI ( C:\eWindows\eSystem32\eOpenSSH ,
+else the first
+.B ssh
+on PATH) and three files that do what
+.B roster\-remote
+does on Linux:
+.B roster\-remote.ps1
+(for Windows PowerShell 5.1 and PowerShell 7), the one-line launcher
+.B roster\-remote.cmd
+beside it, which runs it with
+.B powershell \-ExecutionPolicy Bypass \-File
+(from cmd, and from PowerShell where scripts are blocked), and, for Git
+Bash,
+.B roster\-remote
+(sh), which runs it the same way with no MSYS path conversion.
+The arguments go to the Server as one JSON list on stdin, UTF-8 without a
+BOM, so no shell's quoting touches them on the way; exit codes and the
+locked line (75) are those of
+.BR roster\-remote .
+Each shell parses the words first, as it does for any program:
+.RS
+.IP \(bu 2
+cmd and roster\-remote.cmd: "..." quotes, \e" a quote inside them,
+.I %VAR%
+expands (in a batch file
+.I %%
+is a %); an argument can't hold a newline.
+From PowerShell, roster\-remote.cmd gets PowerShell's quoting for programs,
+which loses a " inside an argument in Windows PowerShell.
+.IP \(bu 2
+PowerShell running roster\-remote.ps1 itself: quote what PowerShell
+would read as something else
+.RB ( 1kb ,
+.BR 007 ,
+.BR \-x:y );
+.I a,b
+arrives as
+.IR a,b ;
+the
+.B \-\-
+of
+.B run
+that PowerShell swallows is put back after
+.IR TARGET .
+.IP \(bu 2
+Git Bash: sh quoting, as on Linux.
+.RE
+.PP
+.B "enroll"
+.I HOST
+for a Host with
+.B "os: windows"
+in the Inventory sets up its ssh login only (no root), in Windows
+PowerShell: enroll runs
+.B roster run
+.I HOST
+.B \-\- powershell \-NoProfile \-NonInteractive \-EncodedCommand
+.IR CODE ,
+which reads the same in cmd and PowerShell (either may be the Host's
+OpenSSH shell).
+A command fits cmd's 8191-character line; longer code goes in pieces into a
+file in the user's temp directory, which the last command removes before
+running it.
+The Host needs the Server's Box key put in by hand
+.RB ( "roster setup"
+skips Windows Hosts) and Windows' OpenSSH client.
+The same files and marked lines as on Linux go under the user's profile,
+with
+.IR ~/.local/bin/roster\-remote.ps1 ,
+.I roster\-remote.cmd
+and Git Bash's
+.I roster\-remote
+for the client (not on PATH by itself: ROSTER\-SERVER.md names the full
+path), and the private key's ACL allows only the user
+.RB ( "icacls /inheritance:r /grant:r" ),
+as Windows' OpenSSH insists.
+.B \-\-undo
+removes them as on Linux;
+.B push
+writes the login's certificate.
+.PP
+A person on Windows copies
+.I server/src/win/roster\-remote.ps1
+and
+.I roster\-remote.cmd
+from a checkout into one directory on PATH and runs
+.BI "roster\-remote setup " NAME " " SERVER " \fR[\fP" PORT \fR]\fP
+from cmd or PowerShell: the same keys (each private key only the user's),
+aliases with full paths, pinned host keys and two lines on top of
+.I ~/.ssh/config
+as on Linux (see
+.BR "PERSON CALLERS" ).
 .SH POLICY
 .I ~/.config/roster\-server/policy.json
 of the service user, one JSON object:
@@ -921,8 +1019,6 @@ Exit 75.
 .BI "enroll: '" HOST "' is a Password Host: Callers need its key access"
 .TQ
 .BI "enroll: '" HOST "' is unreviewed: review it in roster.yml first"
-.TQ
-.BI "enroll: '" HOST "' is a Windows Host: not supported yet"
 .TQ
 .BI "enroll: '" HOST "' is the Server itself"
 .TQ

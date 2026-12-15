@@ -139,6 +139,36 @@ jobs:
           test -z "$(find /usr/local -name 'roster*')"
           . "$RUNNER_TEMP/snap.sh"; snap | diff "$RUNNER_TEMP/before" -
 
+  # A Windows Host's enroll from the Linux side: the fake Host runs what
+  # roster-server sends with pwsh, and roster-remote.ps1 reaches the real
+  # gate under pwsh (server/tests/enroll.rs, ignored without pwsh).
+  server-pwsh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: pwsh --version
+      - run: cargo build --locked && ROSTER_PWSH_E2E=1 cargo test --locked --test enroll -- --ignored
+
+  # Windows Callers on real Windows (server/tests/windows.ps1): roster-remote
+  # from PowerShell 5.1, PowerShell 7, cmd and Git Bash with Windows' own
+  # OpenSSH, a person's setup and pickup, enroll.ps1 over Windows' sshd, the
+  # key's ACL, the locked line. No roster-server here: a stand-in gate.
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Windows' OpenSSH server
+        run: |
+          if (-not (Get-Service sshd -ErrorAction Ignore)) { Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 }
+          Start-Service sshd
+          $PSVersionTable.PSVersion.ToString(); powershell.exe -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+          & "$env:SystemRoot\System32\OpenSSH\ssh.exe" -V
+      - run: ./server/tests/windows.ps1
+
   deny:
     runs-on: ubuntu-latest
     steps:

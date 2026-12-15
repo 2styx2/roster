@@ -1,7 +1,8 @@
-//! `enroll HOST [--scope S] [--sudo] [--undo]`: make a Linux Host a Host
-//! Caller, or take it back. The Host is driven by running roster (`roster
-//! run HOST -- sh -c SCRIPT`, as the Server's Box key; root through `sudo
-//! -n`), never by linking it. Caller keys are made on the Host and only
+//! `enroll HOST [--scope S] [--sudo] [--undo]`: make a Linux or Windows
+//! Host a Host Caller, or take it back. The Host is driven by running roster
+//! (`roster run HOST -- sh -c SCRIPT`, as the Server's Box key; root through
+//! `sudo -n`; a Windows Host's login only, in PowerShell), never by linking
+//! it. Caller keys are made on the Host and only
 //! their public halves come back; only certificates go out.
 
 use crate::authority::{self, fail};
@@ -12,6 +13,16 @@ use std::process::{Command, Stdio};
 
 const SCRIPT: &str = include_str!("sh/enroll.sh");
 const REMOTE: &str = include_str!("sh/roster-remote.sh");
+const PS_SCRIPT: &str = include_str!("win/enroll.ps1");
+/// A Windows Host's roster-remote: the script, its cmd launcher, Git Bash's.
+const PS_REMOTE: [(&str, &str); 3] = [
+    ("C_ps1", include_str!("win/roster-remote.ps1")),
+    ("C_cmd", include_str!("win/roster-remote.cmd")),
+    ("C_sh", include_str!("win/roster-remote")),
+];
+/// The longest command for a Windows Host: cmd, OpenSSH's default shell
+/// there, takes 8191 characters.
+const WIN_LINE: usize = 8000;
 /// What Claude may run without asking: roster-remote, alone or as a plugin.
 const ALLOW: [&str; 2] = ["Bash(roster-remote:*)", "Bash(roster remote:*)"];
 /// The same in words, for auto mode's classifier.
@@ -50,7 +61,6 @@ pub fn command(parser: &mut lexopt::Parser) -> Result<(), String> {
     let mut policy = callers::load();
     let is_server = crate::gate::server().unwrap_or_else(|(c, m)| fail(c.into(), m));
     let why = match host["access"].as_str() {
-        _ if host["os"] == "windows" => Some("is a Windows Host: not supported yet"),
         _ if undo => None,
         _ if is_server(host) => Some("is the Server itself"),
         _ if policy.never_enroll.contains(&name) => Some("is on the never-enroll list"),
@@ -114,16 +124,23 @@ pub fn command(parser: &mut lexopt::Parser) -> Result<(), String> {
             false => String::new(),
         };
         let (put, text) = settings(seen.settings.as_deref(), true);
-        let vars = [
+        let (config, known) = (
+            alias(&name, &from, policy.port.unwrap_or(22)),
+            known_hosts(),
+        );
+        let mut vars = vec![
             ("STEP", "apply"),
-            ("C_config", &alias(&name, &from, policy.port.unwrap_or(22))),
-            ("C_known", &known_hosts()),
+            ("C_config", &config),
+            ("C_known", &known),
             ("C_cert", &cert),
-            ("C_remote", REMOTE),
             ("C_md", &md),
             ("SETTINGS", put),
             ("C_settings", &text),
         ];
+        match host["os"] == "windows" {
+            true => vars.extend(PS_REMOTE),
+            false => vars.push(("C_remote", REMOTE)),
+        }
         visit(&name, account, &vars);
         let key: Vec<&str> = public.split_whitespace().take(2).collect();
         caller.keys.insert(account.to_string(), key.join(" "));
@@ -152,9 +169,11 @@ pub fn command(parser: &mut lexopt::Parser) -> Result<(), String> {
     Ok(())
 }
 
-/// The accounts enroll sets up on HOST: its login and root, or root once.
+/// The accounts enroll sets up on HOST: its login and root, or root once;
+/// a Windows Host's login only.
 fn accounts(host: &Value) -> Vec<&str> {
     match host["user"].as_str().unwrap_or_default() {
+        user if host["os"] == "windows" => vec![user],
         "root" => vec!["root"],
         user => vec![user, "root"],
     }
@@ -184,22 +203,115 @@ pub struct Seen {
 }
 
 /// Run the enroll script on HOST as ACCOUNT (root through `sudo -n`), with
-/// VARS set first, through `roster run --json`; what it read, or Err
-/// `HOST: ACCOUNT: LAST LINE OF ERROR`.
+/// VARS set first, through `roster run --json` (enroll.ps1 on a Windows
+/// Host); what it read, or Err `HOST: ACCOUNT: LAST LINE OF ERROR`.
 pub fn visit(host: &str, account: &str, vars: &[(&str, &str)]) -> Result<Seen, String> {
-    let mut script = format!("NAME={}\nACCOUNT={}\n", quote(host), quote(account));
-    for (k, v) in vars {
-        script += &format!("{k}={}\n", quote(v));
+    let all = [&[("NAME", host), ("ACCOUNT", account)][..], vars].concat();
+    let windows = callers::hosts()
+        .iter()
+        .any(|h| h["name"] == host && h["os"] == "windows");
+    if windows {
+        let mut text = String::new();
+        for cmd in powershell(&all) {
+            text = run(host, account, &cmd)?;
+        }
+        return Ok(seen(&text.replace("\r\n", "\n")));
     }
+    let script: String = all
+        .iter()
+        .map(|(k, v)| format!("{k}={}\n", quote(v)))
+        .collect();
     let mut cmd = format!("sh -c {}", quote(&(script + SCRIPT)));
     if account == "root" {
         cmd = format!("sudo -n -- {cmd}");
     }
+    Ok(seen(&run(host, account, &cmd)?))
+}
+
+/// PowerShell code for a Windows Host, VARS then enroll.ps1, as commands
+/// that each fit cmd's line: `powershell -EncodedCommand BASE64`, which cmd
+/// and PowerShell (either may be OpenSSH's shell there) leave alone. Too
+/// long for one, the code goes in pieces into a file in the user's temp
+/// dir, and the last command removes it and runs its text.
+fn powershell(vars: &[(&str, &str)]) -> Vec<String> {
+    // A PowerShell literal: '...', with each kind of single quote doubled.
+    let quote = |c: char| "'\u{2018}\u{2019}\u{201a}\u{201b}".contains(c);
+    let lit = |s: &str| {
+        let s: String = (s.chars())
+            .flat_map(|c| [Some(c), quote(c).then_some(c)])
+            .flatten()
+            .collect();
+        format!("'{s}'")
+    };
+    let code = (vars.iter())
+        .map(|(k, v)| format!("${k} = {}\n", lit(v)))
+        .collect::<String>()
+        + PS_SCRIPT;
+    let encoded = |code: &str| {
+        // No progress records (CLIXML on stderr) from loading modules.
+        let code = format!("$ProgressPreference = 'SilentlyContinue'\n{code}");
+        let bytes: Vec<u8> = code.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        format!(
+            "powershell -NoProfile -NonInteractive -EncodedCommand {}",
+            base64(&bytes)
+        )
+    };
+    if encoded(&code).len() <= WIN_LINE {
+        return vec![encoded(&code)];
+    }
+    let file = format!(
+        "(Join-Path ([IO.Path]::GetTempPath()) 'roster-server-enroll-{}.ps1')",
+        std::process::id()
+    );
+    let (mut cmds, mut piece) = (Vec::new(), String::new());
+    let mut chars = code.chars().peekable();
+    while chars.peek().is_some() {
+        piece.clear();
+        // The UTF-16 length of the piece as a literal; 2800 + the wrapper
+        // encode to under WIN_LINE.
+        let mut size = 0;
+        while let Some(c) = chars.next_if(|_| size < 2800) {
+            size += c.len_utf16() * (1 + usize::from(quote(c)));
+            piece.push(c);
+        }
+        let how = if cmds.is_empty() { "Write" } else { "Append" };
+        cmds.push(encoded(&format!(
+            "[IO.File]::{how}AllText({file}, {})",
+            lit(&piece)
+        )));
+    }
+    cmds.push(encoded(&format!(
+        "$f = {file}; $s = [IO.File]::ReadAllText($f); Remove-Item $f; iex $s"
+    )));
+    cmds
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const ABC: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in bytes.chunks(3) {
+        let n = c
+            .iter()
+            .enumerate()
+            .fold(0, |n, (i, &b)| n | u32::from(b) << (16 - 8 * i));
+        for i in 0..4 {
+            out.push(match i <= c.len() {
+                true => ABC[(n >> (18 - 6 * i) & 63) as usize] as char,
+                false => '=',
+            });
+        }
+    }
+    out
+}
+
+/// `roster run --json HOST -- CMD`: its stdout, or Err `HOST: ACCOUNT:
+/// LAST LINE OF ERROR`.
+fn run(host: &str, account: &str, cmd: &str) -> Result<String, String> {
     let exe = std::env::current_exe().unwrap_or_default();
     let out = Command::new(exe.with_file_name("roster"))
         .arg("-c")
         .arg(crate::gate::home().join(".config/roster/roster.yml"))
-        .args(["run", "--json", host, "--", &cmd])
+        .args(["run", "--json", host, "--", cmd])
         .stdin(Stdio::null())
         .output();
     let out = out.unwrap_or_else(|e| fail(1, format!("enroll: roster: {e}")));
@@ -214,7 +326,11 @@ pub fn visit(host: &str, account: &str, vars: &[(&str, &str)]) -> Result<Seen, S
             .unwrap_or("it failed");
         return Err(format!("{host}: {account}: {last}"));
     }
-    let text = ran["stdout"].as_str().unwrap_or_default();
+    Ok(ran["stdout"].as_str().unwrap_or_default().to_string())
+}
+
+/// What the read step printed.
+fn seen(text: &str) -> Seen {
     let (head, settings) = match text.split_once("settings\n") {
         Some((h, s)) => (h, Some(s.to_string())),
         None => (text, None),
@@ -231,7 +347,7 @@ pub fn visit(host: &str, account: &str, vars: &[(&str, &str)]) -> Result<Seen, S
             _ => {}
         }
     }
-    Ok(seen)
+    seen
 }
 
 /// `s` single-quoted for sh.

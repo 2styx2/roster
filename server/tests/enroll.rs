@@ -29,6 +29,7 @@ groups:
       sw-01: {ip: 10.0.0.9, user: netops, enroll: false, auth: bw:sw-01}
       new-01: {ip: 10.0.0.40, user: admin, reviewed: false}
       win-01: {ip: 10.0.0.41, user: admin, os: windows}
+      win-02: {ip: 10.0.0.42, user: admin, os: windows}
       srv-1: {ip: 192.0.2.10, user: admin}
 ";
 
@@ -62,7 +63,7 @@ fn server(name: &str) -> Sandbox {
     s.write(".config/roster/roster.yml", INVENTORY);
     s.write(
         ".config/roster-server/policy.json",
-        r#"{"callers": {}, "never_enroll": ["dc-01"]}"#,
+        r#"{"callers": {}, "never_enroll": ["dc-01", "win-02"]}"#,
     );
     s.write(".ssh/roster_ed25519", "FAKE PRIVATE KEY\n");
     s.write(".ssh/roster_ed25519.pub", BOX_LINE);
@@ -419,10 +420,7 @@ fn refused_with_one_line() {
             "new-01",
             "enroll: 'new-01' is unreviewed: review it in roster.yml first\n",
         ),
-        (
-            "win-01",
-            "enroll: 'win-01' is a Windows Host: not supported yet\n",
-        ),
+        ("win-02", "enroll: 'win-02' is on the never-enroll list\n"),
         ("srv-1", "enroll: 'srv-1' is the Server itself\n"),
         ("nope", "enroll: 'nope' isn't a Host in the Inventory\n"),
     ] {
@@ -803,4 +801,177 @@ fn roster_remote_says_locked_in_one_line_with_75_when_locked_or_expired() {
     std::fs::remove_file(&cert).unwrap();
     let out = on_host(&h, &path, &remote, &["ls"]);
     assert_eq!((out.code, out.stderr.as_str()), (75, line));
+}
+
+/// A Windows Host (`os: windows`): its fake runs what enroll sends with
+/// pwsh, as Windows' sshd would with Windows PowerShell; the client is
+/// roster-remote.ps1 under pwsh against the real gate. Real Windows (cmd,
+/// PowerShell 5.1, icacls, OpenSSH) is CI's `windows` job.
+#[test]
+#[ignore = "needs pwsh: ROSTER_PWSH_E2E=1 cargo test --test enroll -- --ignored"]
+fn a_windows_host_gets_the_login_only_files_and_roster_remote_ps1_reaches_the_gate() {
+    if std::env::var_os("ROSTER_PWSH_E2E").is_none() {
+        return;
+    }
+    let mut s = unlocked("server-enroll-windows");
+    let tmp = s.home.join("tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    s.set_env("TMPDIR", tmp.to_str().unwrap());
+    s.write("journal", "");
+    let h = host(&s, "win-01");
+    s.write("hosts/win-01/powershell", "");
+    // The user's own lines, CRLF as Windows editors write them, stay.
+    s.write("hosts/win-01/.ssh/config", "Host mine\r\n    User me\r\n");
+    s.write("hosts/win-01/.claude/CLAUDE.md", "# Mine\n");
+    s.write(
+        "hosts/win-01/.claude/settings.json",
+        "{\n  \"model\": \"x\"\n}\n",
+    );
+    let before = snapshot(&h);
+
+    let out = s.server(&["enroll", "win-01", "--scope", "dev"]);
+    assert_eq!(out.code, 0, "{}\n{}", out.stdout, out.stderr);
+    assert_eq!(
+        out.stdout,
+        "enrolled win-01: host, scope dev; accounts admin\n"
+    );
+    let after = snapshot(&h);
+    let mut want: Vec<&str> = FILES.to_vec();
+    want.extend([
+        ".local/bin/roster-remote.cmd",
+        ".local/bin/roster-remote.ps1",
+        ".ssh/authorized_keys",
+        ".ssh/roster-server/known_hosts",
+        "ip",
+        "powershell",
+    ]);
+    want.sort();
+    assert_eq!(names(&after, ""), want, "the login only: no .fakeroot");
+    assert_eq!(
+        read(h.join(".ssh/config")),
+        format!(
+            "{SSH_MARK}\r\nInclude ~/.ssh/roster-server/config\r\nHost mine\r\n    User me\r\n"
+        )
+    );
+    assert_eq!(
+        read(h.join(".claude/CLAUDE.md")),
+        format!("{MD_MARK}\n@~/.claude/ROSTER-SERVER.md\n# Mine\n")
+    );
+    let settings: serde_json::Value =
+        serde_json::from_str(&read(h.join(".claude/settings.json"))).unwrap();
+    assert_eq!(settings["model"], "x");
+    assert_eq!(settings["permissions"]["allow"][0], "Bash(roster-remote:*)");
+    let cert = cert_of(&h);
+    assert!(cert.contains("Key ID: \"win-01/admin\""), "{cert}");
+    let remote = h.join(".local/bin/roster-remote");
+    assert_eq!(
+        read(remote.with_extension("ps1")),
+        include_str!("../src/win/roster-remote.ps1")
+    );
+    assert_eq!(
+        read(remote.with_extension("cmd")),
+        include_str!("../src/win/roster-remote.cmd")
+    );
+    assert_eq!(read(&remote), include_str!("../src/win/roster-remote"));
+    // Every command fits cmd's line and is base64 only; apply came in pieces
+    // through a temp file, which is gone.
+    let sent = read(s.home.join("hosts/win-01.ps"));
+    let prefix = "powershell -NoProfile -NonInteractive -EncodedCommand ";
+    for cmd in sent.lines() {
+        let code = cmd.strip_prefix(prefix).unwrap();
+        assert!(cmd.len() <= 8000, "{} characters", cmd.len());
+        assert!(
+            code.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))
+        );
+    }
+    assert!(sent.lines().count() > 3, "{sent}");
+    assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
+
+    // Nothing out of date: nothing changes; push rewrites only the cert.
+    assert_eq!(s.server(&["enroll", "win-01", "--scope", "dev"]).code, 0);
+    same(&snapshot(&h), &after);
+    let out = s.server(&["push", "win-01"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+
+    // roster-remote.ps1 (pwsh -File, as the .cmd and Git Bash run it)
+    // through an ssh that runs the gate, as sshd would.
+    let path = caller_ssh(&s, &h);
+    let ps1 = remote.with_extension("ps1");
+    // pwsh's own cache and settings outside the Host.
+    let wrap = s.write(
+        "pwsh",
+        &format!(
+            "#!/bin/sh\nXDG_CACHE_HOME={p} XDG_DATA_HOME={p} XDG_CONFIG_HOME={p} exec /usr/bin/pwsh \"$@\"\n",
+            p = s.home.join(".pwsh").display()
+        ),
+    );
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&wrap, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let pwsh = |args: &[&str]| {
+        let mut all = vec![
+            "-NoProfile",
+            "-NonInteractive",
+            "-File",
+            ps1.to_str().unwrap(),
+        ];
+        all.extend(args);
+        on_host(&h, &path, &wrap, &all)
+    };
+    let out = pwsh(&["ls", "--json"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let doc: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
+    assert_eq!(doc["hosts"][1]["name"], "box-b", "{}", out.stdout);
+    let tricky = [
+        "run",
+        "box-b",
+        "--",
+        "printf",
+        "%s|",
+        "a b",
+        "'single'",
+        "\"double\"",
+        "back\\slash",
+        "$(touch /tmp/x)",
+        "tab\there",
+        "two\nlines",
+        "",
+        "é ü 日本",
+        "-n",
+        "{\"k\":[1]}",
+    ];
+    let out = pwsh(&tricky);
+    let journal = read(s.home.join("journal"));
+    let line = journal.lines().last().unwrap();
+    let cmd = line
+        .split(" cmd=")
+        .nth(1)
+        .unwrap()
+        .split(" hosts=")
+        .next()
+        .unwrap();
+    let got: Vec<String> = serde_json::from_str(cmd).unwrap();
+    assert_eq!(got, tricky, "{}", out.stderr);
+    // Locked: the gate's own line and 75; no certificate: roster-remote's.
+    assert_eq!(s.server(&["lock"]).code, 0);
+    let out = pwsh(&["ls"]);
+    assert_eq!(out.code, 75, "{}", out.stderr);
+    assert!(out.stderr.contains("locked"), "{}", out.stderr);
+    std::fs::remove_file(h.join(".ssh/roster-server/id_ed25519-cert.pub")).unwrap();
+    let out = pwsh(&["ls"]);
+    assert_eq!(
+        (out.code, out.stderr.as_str()),
+        (
+            75,
+            "roster-remote: the Server is locked or this machine's certificate has expired: an Admin runs `roster-server unlock`\n"
+        )
+    );
+
+    for f in ["caller-ssh.args", "auth-info", "caller-bin/ssh"] {
+        let _ = std::fs::remove_file(h.join(f));
+    }
+    let _ = std::fs::remove_dir(h.join("caller-bin"));
+    let undo = s.server(&["enroll", "win-01", "--undo"]);
+    assert_eq!(undo.code, 0, "{}\n{}", undo.stdout, undo.stderr);
+    same(&snapshot(&h), &before);
 }
