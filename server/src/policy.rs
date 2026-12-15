@@ -20,6 +20,12 @@ pub struct Policy {
 pub struct Caller {
     /// Groups and Host names this Caller may act on; `all` is every Host.
     pub scope: Vec<String>,
+    /// May use `run --sudo`.
+    #[serde(default)]
+    pub sudo: bool,
+    /// May use `web`.
+    #[serde(default)]
+    pub web: bool,
 }
 
 impl Caller {

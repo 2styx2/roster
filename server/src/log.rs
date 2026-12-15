@@ -42,6 +42,23 @@ pub fn line(e: &Entry, exit: u8, took: Duration) -> String {
     line
 }
 
+/// The command as JSON for `Entry::cmd`, with what a `web` request sends
+/// hidden as `*`: the value after `-d` or `-H`, and everything from an
+/// option the gate doesn't take (`--data=…`, `-dBODY`) on.
+pub fn redact(args: &[String]) -> String {
+    let (mut hide, mut prev) = (false, "");
+    let shown: Vec<&str> = (args.iter().enumerate())
+        .map(|(i, a)| {
+            let web = i > 0 && args[0] == "web";
+            let value = matches!(prev, "-d" | "-H");
+            hide |= web && !value && a.starts_with('-') && !matches!(&**a, "-k" | "-d" | "-H");
+            prev = a;
+            if web && (hide || value) { "*" } else { a }
+        })
+        .collect();
+    serde_json::Value::from(shown).to_string()
+}
+
 /// Hand the line to the journal. A failure to log is not the Caller's to see.
 pub fn write(line: &str) {
     let child = Command::new("logger")
