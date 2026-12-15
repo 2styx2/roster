@@ -74,15 +74,21 @@ impl Tally {
 /// Run every setup step in order; each is idempotent and prints what it changed.
 /// A new step is one more line here.
 /// With `undo`, remove what these steps made instead (`undo::run`).
-pub fn run(inv: &Inventory, dry_run: bool, undo: bool) -> Result<(), Fail> {
+/// With `no_mesh`, no Mesh step runs on any Host, made or undone.
+pub fn run(inv: &Inventory, dry_run: bool, undo: bool, no_mesh: bool) -> Result<(), Fail> {
     DRY.store(dry_run, Ordering::Relaxed);
     if undo {
-        return undo::run(inv);
+        return undo::run(inv, no_mesh);
     }
     box_keys(inv)?;
     box_files(inv)?;
     let (ready, undone) = hosts::run(inv, dry_run)?;
-    match undone + mesh::run(inv, &ready, dry_run) {
+    let mesh = if no_mesh {
+        0
+    } else {
+        mesh::run(inv, &ready, dry_run)
+    };
+    match undone + mesh {
         0 => Ok(()),
         n => Err(failed(crate::errors::hint(
             format!("setup: {n} Host{} not done", if n == 1 { "" } else { "s" }),
