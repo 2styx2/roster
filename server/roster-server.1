@@ -250,8 +250,18 @@ the allow rules
 .B Bash(roster\-remote:*)
 and
 .BR "Bash(roster remote:*)" ,
-and one sentence in auto mode's allow list (after
-.BR $defaults ).
+and one sentence in auto mode's allow list (a new list also gets
+.BR $defaults ),
+each on top of its list, so every line roster wrote stays as it was.
+The file as it was before enroll (none, when there was none) is kept as
+.IR ~/.ssh/roster\-server/settings.was ,
+and what enroll wrote as
+.IR settings.ours ;
+.B \-\-undo
+puts the old bytes back while the file is still what enroll wrote, and
+otherwise takes out only enroll's rules.
+A file that isn't roster's own layout (keys sorted, two-space indents)
+comes back from enroll in that layout, with the same contents.
 .RE
 .IP
 A Host Caller's Scope is its own group unless

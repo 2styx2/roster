@@ -174,7 +174,7 @@ fn policy(s: &Sandbox) -> serde_json::Value {
 }
 
 /// The files enroll writes in one account's HOME, by path from there.
-const FILES: [&str; 9] = [
+const FILES: [&str; 10] = [
     ".claude/CLAUDE.md",
     ".claude/ROSTER-SERVER.md",
     ".claude/settings.json",
@@ -184,6 +184,7 @@ const FILES: [&str; 9] = [
     ".ssh/roster-server/id_ed25519",
     ".ssh/roster-server/id_ed25519-cert.pub",
     ".ssh/roster-server/id_ed25519.pub",
+    ".ssh/roster-server/settings.ours",
 ];
 
 #[test]
@@ -270,7 +271,9 @@ fn enroll_writes_exactly_its_files_for_the_login_and_root_and_undo_takes_them_ba
             settings["permissions"]["allow"],
             serde_json::json!(["Bash(roster-remote:*)", "Bash(roster remote:*)"])
         );
-        assert_eq!(settings["autoMode"]["allow"][0], "$defaults");
+        assert!(
+            (settings["autoMode"]["allow"].as_array().unwrap()).contains(&"$defaults".into())
+        );
     }
     let caller = &policy(&s)["callers"]["app-dev"];
     assert_eq!(caller["kind"], "host");
@@ -386,17 +389,12 @@ fn rosters_and_the_meshs_files_stay_byte_for_byte_with_the_same_or_another_inven
                 assert!(mark.contains("roster-server"), "{path:?}");
                 assert_eq!(rest, text, "{path:?}");
             } else if path.ends_with("settings.json") {
-                let old: serde_json::Value = serde_json::from_str(text).unwrap();
-                let new: serde_json::Value = serde_json::from_str(now).unwrap();
-                for (sec, list) in [
-                    ("permissions", "allow"),
-                    ("permissions", "deny"),
-                    ("autoMode", "allow"),
-                ] {
-                    for rule in old[sec][list].as_array().into_iter().flatten() {
-                        assert!(new[sec][list].as_array().unwrap().contains(rule), "{rule}");
-                    }
-                }
+                // roster's file, line for line, with only enroll's rules added.
+                let theirs: Vec<_> = (now.lines())
+                    .filter(|l| !l.contains("roster-remote") && !l.contains("roster remote"))
+                    .collect();
+                assert_eq!(theirs, text.lines().collect::<Vec<_>>(), "{now}");
+                assert!(now.contains("Bash(roster-remote:*)"), "{now}");
             } else {
                 assert_eq!(now, text, "{path:?} is roster's or the Mesh's");
             }
@@ -404,6 +402,28 @@ fn rosters_and_the_meshs_files_stay_byte_for_byte_with_the_same_or_another_inven
         let undo = s.server(&["enroll", name, "--undo"]);
         assert_eq!(undo.code, 0, "{}", undo.stderr);
         same(&snapshot(h), &before);
+    }
+}
+
+#[test]
+fn undo_puts_claudes_settings_back_byte_for_byte() {
+    let s = unlocked("server-enroll-settings");
+    let h = host(&s, "app-dev");
+    for was in [
+        "{}",
+        "{\"autoMode\": {\"allow\": [\"$defaults\"]}}\n",
+        "{\n    \"model\": \"x\",\n    \"permissions\": {\"allow\": []}\n}\n",
+    ] {
+        s.write("hosts/app-dev/.claude/settings.json", was);
+        s.write("hosts/app-dev/.fakeroot/.claude/settings.json", was);
+        let before = snapshot(&h);
+        let out = s.server(&["enroll", "app-dev"]);
+        assert_eq!(out.code, 0, "{}", out.stderr);
+        let now = read(h.join(".claude/settings.json"));
+        assert!(now.contains("Bash(roster-remote:*)"), "{now}");
+        let undo = s.server(&["enroll", "app-dev", "--undo"]);
+        assert_eq!(undo.code, 0, "{}", undo.stderr);
+        same(&snapshot(&h), &before);
     }
 }
 
@@ -852,7 +872,7 @@ fn a_windows_host_gets_the_login_only_files_and_roster_remote_ps1_reaches_the_ga
     s.write("hosts/win-01/.claude/CLAUDE.md", "# Mine\n");
     s.write(
         "hosts/win-01/.claude/settings.json",
-        "{\n  \"model\": \"x\"\n}\n",
+        "{\r\n\t\"model\": \"x\"\r\n}\r\n",
     );
     let before = snapshot(&h);
 
@@ -869,6 +889,7 @@ fn a_windows_host_gets_the_login_only_files_and_roster_remote_ps1_reaches_the_ga
         ".local/bin/roster-remote.ps1",
         ".ssh/authorized_keys",
         ".ssh/roster-server/known_hosts",
+        ".ssh/roster-server/settings.was",
         "ip",
         "powershell",
     ]);

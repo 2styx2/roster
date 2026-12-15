@@ -146,6 +146,8 @@ const DOCUMENTED: &[&str] = &[
     ".BI \"enroll: roster: \" ERROR",
     ".BI \"enroll: \" FILE \": \" ERROR",
     "' is in group '\" GROUP \"', which reaches more than its own Hosts: give \\-\\-scope",
+    "settings.was",
+    "settings.ours",
     // printed on success
     ".BI \"roster\\-server: unlocked until \" TIME",
     "\"roster\\-server: locked\"",

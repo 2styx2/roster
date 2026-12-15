@@ -68,6 +68,27 @@ settings() {
 	drop) rm -f .claude/settings.json ;;
 	esac
 }
+# Before enroll changes Claude's settings: the file as it was (none: no
+# settings.was), unless what is there is still what enroll wrote; after,
+# what it wrote (settings.ours). Undo puts the old bytes back while the
+# file is still enroll's.
+S=.claude/settings.json
+record() {
+	if [ "$SETTINGS" = put ]; then
+		if ! cmp -s "$D/settings.ours" "$S" 2>/dev/null; then
+			rm -f "$D/settings.was"
+			if [ -f "$S" ]; then cp "$S" "$D/settings.was"; fi
+		fi
+		show "$C_settings" >"$D/settings.ours"
+	fi
+}
+restore() {
+	if [ -f "$S" ] && cmp -s "$D/settings.ours" "$S" 2>/dev/null; then
+		if [ -f "$D/settings.was" ]; then put "$S" 600 cat "$D/settings.was"; else rm -f "$S"; fi
+	else
+		settings
+	fi
+}
 
 case $STEP in
 read)
@@ -95,6 +116,7 @@ apply)
 	if [ -n "$C_cert" ]; then put "$D/id_ed25519-cert.pub" 644 show "$C_cert"; fi
 	put .local/bin/roster-remote 755 show "$C_remote"
 	put .claude/ROSTER-SERVER.md 644 show "$C_md"
+	record
 	settings
 	put .ssh/config 600 with .ssh/config "$SSHMARK" "$INC"
 	put .claude/CLAUDE.md 644 with .claude/CLAUDE.md "$MDMARK" "$IMP"
@@ -109,7 +131,7 @@ cert)
 undo)
 	strip .claude/CLAUDE.md "$MDMARK" "$IMP"
 	strip .ssh/config "$SSHMARK" "$INC"
-	settings
+	restore
 	if ours .claude/ROSTER-SERVER.md; then rm -f .claude/ROSTER-SERVER.md; fi
 	if ours .local/bin/roster-remote; then rm -f .local/bin/roster-remote; fi
 	rm -rf "$D"

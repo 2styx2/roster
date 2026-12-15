@@ -455,9 +455,12 @@ fn known_hosts() -> String {
 }
 
 /// Claude's settings with (`on`) or without the rules for roster-remote:
-/// ("put", text), ("drop", "") or ("", "") to leave it. Other keys stay
-/// (sorted); auto mode's list starts with `$defaults`, and goes when only
-/// that is left. Not JSON: left alone.
+/// ("put", text), ("drop", "") or ("", "") to leave it. The rules go on top
+/// of their lists, other keys stay (sorted, as roster writes them); a new
+/// auto mode list gets `$defaults`, and goes when only that is left. Not
+/// JSON: left alone. Undo puts back the file as it was before enroll when
+/// nothing else changed it since (enroll.sh keeps that copy); this is for
+/// a file that changed.
 fn settings(old: Option<&str>, on: bool) -> (&'static str, String) {
     let mut doc: Value = match old.map(serde_json::from_str::<Value>) {
         None if on => json!({}),
@@ -481,9 +484,14 @@ fn settings(old: Option<&str>, on: bool) -> (&'static str, String) {
         if on && fresh && sec == "autoMode" {
             a.push("$defaults".into());
         }
+        // On top, so every line of the file's own stays as it was.
+        let mut at = 0;
         for r in rules {
             match on {
-                true if !a.iter().any(|x| x == r) => a.push((*r).into()),
+                true if !a.iter().any(|x| x == r) => {
+                    a.insert(at, (*r).into());
+                    at += 1;
+                }
                 true => {}
                 false => a.retain(|x| x != r),
             }

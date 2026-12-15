@@ -45,6 +45,24 @@ function settings {
 		'drop' { Remove-Item -Force -ErrorAction Ignore .claude/settings.json }
 	}
 }
+# enroll.sh's record and restore: the settings as they were before enroll
+# (settings.was; none: no file) and as enroll wrote them (settings.ours);
+# undo puts the old bytes back while the file is still enroll's.
+$S = '.claude/settings.json'
+function same($a, $b) { (Test-Path $a) -and (Test-Path $b) -and [string]::Equals((text $a), (text $b)) }
+function record {
+	if ($SETTINGS -ne 'put') { return }
+	if (-not (same "$D/settings.ours" $S)) {
+		Remove-Item -Force -ErrorAction Ignore "$D/settings.was"
+		if (Test-Path $S) { Copy-Item -Force $S "$D/settings.was" }
+	}
+	put "$D/settings.ours" $C_settings
+}
+function restore {
+	if (same "$D/settings.ours" $S) {
+		if (Test-Path "$D/settings.was") { Copy-Item -Force "$D/settings.was" $S } else { Remove-Item -Force $S }
+	} else { settings }
+}
 function keygen {
 	$k = "$env:SystemRoot\System32\OpenSSH\ssh-keygen.exe"
 	if (-not (Test-Path $k)) { $k = 'ssh-keygen' }
@@ -80,6 +98,7 @@ try {
 			put "$B.cmd" $C_cmd
 			put $B $C_sh
 			put .claude/ROSTER-SERVER.md $C_md
+			record
 			settings
 			put .ssh/config (with .ssh/config $SSHMARK $INC)
 			put .claude/CLAUDE.md (with .claude/CLAUDE.md $MDMARK $IMP)
@@ -91,7 +110,7 @@ try {
 		'undo' {
 			strip .claude/CLAUDE.md $MDMARK $IMP
 			strip .ssh/config $SSHMARK $INC
-			settings
+			restore
 			if (ours .claude/ROSTER-SERVER.md) { Remove-Item -Force .claude/ROSTER-SERVER.md }
 			# The launcher goes with the script it launches.
 			if (ours "$B.ps1") { Remove-Item -Force "$B.ps1", "$B.cmd" -ErrorAction Ignore }
