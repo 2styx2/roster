@@ -25,9 +25,9 @@ commands (Admin: run as the service user):
   log [NAME]     the gate's log, only NAME's requests when given
   version        print roster-server's version (also -V, --version)
   gate           not an Admin command: sshd runs it for a Caller; reads
-                 the command as a JSON list of strings on stdin (only ls so
-                 far), runs roster for the Hosts in the Caller's Scope,
-                 logs it
+                 the command as a JSON list of strings on stdin (ls, check,
+                 run or web), runs roster for the Hosts in the Caller's
+                 Scope, logs it
 
 options:
   -h, --help     print this help
