@@ -84,12 +84,15 @@ pub fn root() -> &'static Path {
         .unwrap()
 }
 
-/// A binary built from this workspace (`roster`, `roster-server`): it sits
-/// beside the test's own deps directory, target/<profile>/NAME. `cargo test`
+/// A binary built from this workspace (`roster`, `roster-server`). Every
+/// crate's binaries land in one directory, target/<profile>/; cargo names
+/// the test's own crate binary, so the other one sits beside it. `cargo test`
 /// from the workspace root builds every crate's binaries first.
 pub fn bin(name: &str) -> PathBuf {
-    let exe = std::env::current_exe().unwrap();
-    let path = exe.parent().unwrap().parent().unwrap().join(name);
+    let own = option_env!("CARGO_BIN_EXE_roster")
+        .or(option_env!("CARGO_BIN_EXE_roster-server"))
+        .unwrap();
+    let path = Path::new(own).parent().unwrap().join(name);
     assert!(
         path.is_file(),
         "{} isn't built: run cargo test from the workspace root",
