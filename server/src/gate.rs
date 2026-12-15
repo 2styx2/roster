@@ -28,10 +28,7 @@ const USAGES: &[(&str, &str)] = &[
     ("ls", "ls [--json] [FILTER]"),
     ("check", "check [--json] [TARGET]"),
     ("run", "run [--json] [--sudo] TARGET -- CMD"),
-    (
-        "web",
-        "web [-k] [-d BODY] [-H HEADER]... HOST [SERVICE] METHOD PATH",
-    ),
+    ("web", "web [-d BODY] [-H HEADER]... HOST [SERVICE] METHOD PATH"),
 ];
 
 /// The PATH for everything roster-server runs. Only a debug build (the

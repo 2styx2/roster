@@ -51,7 +51,7 @@ pub fn redact(args: &[String]) -> String {
         .map(|(i, a)| {
             let web = i > 0 && args[0] == "web";
             let value = matches!(prev, "-d" | "-H");
-            hide |= web && !value && a.starts_with('-') && !matches!(&**a, "-k" | "-d" | "-H");
+            hide |= web && !value && a.starts_with('-') && !matches!(&**a, "-d" | "-H");
             prev = a;
             if web && (hide || value) { "*" } else { a }
         })

@@ -441,12 +441,18 @@ needs the Caller's
 .B sudo
 grant.
 .TP
-.BR "web " [ \-k "] [" "\-d \fIBODY\fP" "] [" "\-H \fIHEADER\fP" "]... " "\fIHOST\fP [\fISERVICE\fP] \fIMETHOD PATH\fP"
+.BR "web " [ "\-d \fIBODY\fP" "] [" "\-H \fIHEADER\fP" "]... " "\fIHOST\fP [\fISERVICE\fP] \fIMETHOD PATH\fP"
 roster's
 .BR web ;
 needs the Caller's
 .B web
 grant.
+There is no
+.BR \-k :
+with TLS checks off, a machine posing as the service would receive the
+stored Login; a service with a self-signed certificate needs
+.B verify: false
+in the Inventory, which only an Admin sets.
 .I BODY
 reaches curl byte for byte; a
 .I BODY

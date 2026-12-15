@@ -589,6 +589,8 @@ fn every_way_past_the_scope_or_onto_the_server_is_refused() {
         r#"["web","box-a","GET"]"#,
         r#"["web","box-a","-X","GET","/"]"#,
         r#"["web","-d"]"#,
+        // With TLS checks off a spoofed service would get the stored Login.
+        r#"["web","-k","box-a","api","GET","/"]"#,
         r#"["add","box-z","--ip","10.0.0.9","--auth","cmd:id"]"#,
         r#"["sync"]"#,
         r#"["setup","--no-mesh"]"#,
@@ -615,7 +617,7 @@ fn every_way_past_the_scope_or_onto_the_server_is_refused() {
     }
     // Each refusal is logged with its reason, never the body or header file.
     let log = journal(&s);
-    assert_eq!(log.lines().count(), 37, "{log}");
+    assert_eq!(log.lines().count(), 38, "{log}");
     assert!(
         log.lines()
             .all(|l| l.contains(" exit=77 ") && l.contains(" reason=\"refused: ")),
