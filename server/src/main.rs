@@ -1,5 +1,6 @@
 //! roster-server: share roster from one Server. See roster-server(1).
 
+mod authority;
 mod gate;
 mod log;
 mod policy;
@@ -9,18 +10,23 @@ use std::process::ExitCode;
 const USAGE: &str = "\
 usage: roster-server COMMAND [ARGS]
 
-commands:
+commands (Admin: run as the service user):
+  unlock         unlock the vault for 12 h and make the day's CA
+  lock           destroy the day's CA and lock the vault
+  status [--json]  locked or unlocked, until when, Callers today
+  sign NAME KEY  certify KEY as Caller NAME until the vault locks
   version        print roster-server's version (also -V, --version)
-  gate           run by sshd for a Caller's certificate: reads the command
-                 as a JSON list of strings on stdin (only ls so far), runs
-                 roster for the Hosts in the Caller's Scope, logs it
+  gate           not an Admin command: sshd runs it for a Caller; reads
+                 the command as a JSON list of strings on stdin (only ls so
+                 far), runs roster for the Hosts in the Caller's Scope,
+                 logs it
 
 options:
   -h, --help     print this help
   -V, --version  print roster-server's version
 
-exit codes: 0 ok, 1 error, 2 usage error; gate: roster's own code, 65
-malformed input, 77 refused.
+exit codes: 0 ok, 1 error, 2 usage error, 65 malformed input (gate), 75
+locked, 77 refused; gate passes roster's own code through.
 See roster-server(1) for details.
 ";
 
@@ -42,6 +48,9 @@ fn run() -> Result<(), String> {
     let mut parser = lexopt::Parser::from_env();
     match parser.next().map_err(|e| e.to_string())? {
         None | Some(Short('h') | Long("help")) => print!("{USAGE}"),
+        Some(Value(cmd)) if authority::COMMANDS.iter().any(|c| cmd == *c) => {
+            authority::command(&cmd.to_string_lossy(), &mut parser)?
+        }
         Some(Value(cmd)) if cmd == "gate" => std::process::exit(gate::run().into()),
         Some(Value(cmd)) if cmd != "version" => {
             return Err(format!("unknown command '{}'", cmd.to_string_lossy()));

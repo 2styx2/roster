@@ -3,6 +3,15 @@
 roster\-server \- share roster from one Server
 .SH SYNOPSIS
 .B roster\-server
+.BR unlock " | " lock
+.br
+.B roster\-server status
+.RB [ \-\-json ]
+.br
+.B roster\-server sign
+.I NAME KEY
+.br
+.B roster\-server
 .B version
 .br
 .B roster\-server
@@ -22,6 +31,68 @@ It talks to roster only by running it.
 roster and roster\-server are built from the same workspace and released
 from the same tag, so they print the same version.
 .SH COMMANDS
+.BR unlock ", " lock ", " status " and " sign
+are Admin commands: they run only as the service user,
+.BR roster\-server ,
+for example
+.BR "sudo \-u roster\-server roster\-server unlock" .
+.TP
+.B unlock
+Start the day.
+Unlock the vault with
+.B roster vault unlock
+(it asks for the master password, or reads
+.BR BW_PASSWORD )
+and make a fresh certificate authority, the day's CA, in the run dir.
+The vault session lasts 12 hours from the moment unlock starts, and every
+certificate signed today ends then.
+An earlier CA is destroyed first, so its certificates die.
+The run dir is
+.I /run/user/UID/roster\-server
+(the service user's tmpfs, mode 0700); unlock refuses a run dir that isn't
+memory-backed, so the CA never reaches a disk or a backup, and a reboot
+locks the Server.
+.TP
+.B lock
+Destroy the day's CA, so every certificate dies at once, then lock the
+vault with
+.BR "roster vault lock" .
+.TP
+.BR status " [" \-\-json ]
+Print
+.B locked
+or
+.BI "unlocked until " TIME
+(UTC, as
+.IR YYYY\-MM\-DDTHH:MM:SSZ )
+and how many Callers hold a valid certificate today.
+Past the vault session's end the Server is locked.
+.B \-\-json
+prints one object:
+.BR "{\(dqstate\(dq:\(dqunlocked\(dq,\(dquntil\(dq:\(dq" TIME "\(dq,\(dqcallers\(dq:" N }
+or
+.BR "{\(dqstate\(dq:\(dqlocked\(dq,\(dquntil\(dq:null,\(dqcallers\(dq:0}" .
+.TP
+.BI "sign " "NAME KEY"
+Certify the public key
+.I KEY
+as the Caller
+.IR NAME :
+principal and key id
+.IR NAME ,
+valid until the vault session ends, forced command
+.BR "roster\-server gate" ,
+no pty and no forwarding of any kind.
+ssh\-keygen writes the certificate beside the key
+.RI ( KEY
+without
+.BR .pub ,
+plus
+.BR \-cert.pub );
+its path is printed.
+.I NAME
+is letters, digits,
+.BR . ", " _ " and " \- .
 .TP
 .B version
 Print roster\-server's version.
@@ -171,7 +242,8 @@ Print roster\-server's version and exit 0.
 Success.
 .TP
 .B 1
-Error: the policy won't load, or roster can't run.
+Error: the vault didn't unlock or lock, the CA can't be made, ssh\-keygen
+failed, the policy won't load, or roster can't run.
 .TP
 .B 2
 Usage error: an unknown command or option.
@@ -180,9 +252,13 @@ Usage error: an unknown command or option.
 .BR gate :
 malformed input.
 .TP
+.B 75
+The Server is locked.
+.TP
 .B 77
-.BR gate :
-refused.
+Refused: an Admin command run as another user, or a
+.B gate
+request.
 .PP
 An allowed gate command exits with roster's own code.
 .SH DIAGNOSTICS
@@ -196,6 +272,21 @@ with a hint on the next line.
 The hint says
 .BR "`roster\-server \-h` lists the commands and their options" ;
 exit 2.
+.PP
+Other errors are one line, without a hint:
+.TP
+.BI "" CMD " is an Admin command: run it as roster\-server (sudo \-u roster\-server roster\-server " CMD )
+Exit 77.
+.TP
+.B the Server is locked: an Admin runs `roster\-server unlock`
+Exit 75.
+.TP
+.BI "unlock: " DIR " isn't memory\-backed (tmpfs), and the CA must never reach a disk"
+.TQ
+.B unlock: the vault stayed locked, and so does the Server
+.TQ
+.B lock: the CA is gone, but the vault didn't lock
+Exit 1.
 .PP
 The gate's refusals are one line, no hint:
 .TP
@@ -216,6 +307,25 @@ Not one JSON list of strings, empty, or longer than 64 KiB; exit 65.
 .BI "policy " PATH ": " ERROR
 The policy is missing, not JSON, holds an unknown key, or a name that is
 not a name; exit 1.
+.SH ENVIRONMENT
+.TP
+.B ROSTER_SERVER_RUN
+The run dir, instead of
+.IR /run/user/UID/roster\-server ;
+for tests.
+.TP
+.B ROSTER_SERVER_USER
+The service user's name, instead of
+.BR roster\-server ;
+for tests.
+sshd never passes it from a Caller.
+.TP
+.B ROSTER_SERVER_TEST_PATH
+The PATH for what
+.B gate
+runs, instead of
+.BR /usr/local/bin:/usr/bin:/bin ;
+read only by a debug build, for tests.
 .SH FILES
 .TP
 .I ~/.config/roster\-server/policy.json
@@ -225,7 +335,7 @@ The policy.
 The Server's Inventory, the only one the gate runs roster on.
 .SH SEE ALSO
 .BR roster (1),
-.BR sshd (8),
-.BR sshd_config (5),
+.BR logger (1),
 .BR ssh\-keygen (1),
-.BR logger (1)
+.BR sshd (8),
+.BR sshd_config (5)
