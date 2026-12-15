@@ -50,7 +50,7 @@ function unchanged($was, $what) {
 # What the stand-in gate got last, as a list; no BOM.
 function got {
 	$b = [IO.File]::ReadAllBytes("$W/last.json")
-	check ($b[0] -eq 0x5B) 'stdin starts with [ (UTF-8, no BOM)'
+	check ($b[0] -eq 0x5B) "stdin starts with [ (UTF-8, no BOM): $($b[0..5])"
 	ConvertTo-Json -Compress -InputObject @([Text.Encoding]::UTF8.GetString($b) | ConvertFrom-Json)
 }
 # Strings alike, ordinal (-ceq would skip a BOM).
@@ -140,6 +140,7 @@ unchanged $applied 'enroll again: no file rewritten'
 # The enrolled Host's own roster-remote: Windows' ssh takes the alias (~ in
 # Include and IdentityFile), the key with its ACL, and the certificate.
 $out = & "$HOME\.local\bin\roster-remote.cmd" ls --json
+same @('ls', '--json') 'enrolled Host: roster-remote.cmd ls --json'
 check ($LASTEXITCODE -eq 0 -and (eq ($out -join "`n") '["ls","--json"]')) "enrolled Host: roster-remote.cmd ls --json reaches the gate ($out)"
 $null = visit ([ordered]@{ NAME = 'win-ci'; ACCOUNT = $user; STEP = 'cert'; C_cert = $apply.C_cert })
 $null = visit ([ordered]@{ NAME = 'win-ci'; ACCOUNT = $user; STEP = 'undo'; SETTINGS = 'drop' })
