@@ -13,9 +13,12 @@ pub struct Policy {
     /// Callers by name: the name is the certificate's key id.
     #[serde(default)]
     pub callers: BTreeMap<String, Caller>,
-    /// Hosts that may be targets but never Callers.
+    /// Hosts that may be targets but never Callers (`enroll` refuses them).
     #[serde(default)]
     pub never_enroll: Vec<String>,
+    /// The port of the Server's sshd that enrolled Hosts connect to (22).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
 }
 
 #[derive(Deserialize, Serialize)]

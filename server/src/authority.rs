@@ -80,10 +80,15 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// The service user's name: `roster-server`, or `$ROSTER_SERVER_USER`.
+pub fn user() -> String {
+    std::env::var("ROSTER_SERVER_USER").unwrap_or_else(|_| "roster-server".into())
+}
+
 /// Admin commands run only as the service user: `roster-server`, or
 /// `$ROSTER_SERVER_USER` (tests; sshd never passes it from a Caller).
 pub fn admin_only(cmd: &str) {
-    let user = std::env::var("ROSTER_SERVER_USER").unwrap_or_else(|_| "roster-server".into());
+    let user = user();
     if run("id", &["-un"]).as_deref().map(str::trim) != Some(user.as_str()) {
         fail(
             77,
@@ -113,7 +118,7 @@ pub fn command(cmd: &str, parser: &mut lexopt::Parser) -> Result<(), String> {
         "lock" => lock(),
         "status" => status(json),
         _ => match args.as_slice() {
-            [name, key] => println!("{}", sign(name, Path::new(key))?.display()),
+            [name, key] => println!("{}", sign(name, None, Path::new(key))?.display()),
             _ => return Err("sign needs NAME KEY".into()),
         },
     }
@@ -243,9 +248,10 @@ fn status(json: bool) {
 }
 
 /// Certify the public key KEY as Caller NAME until the vault session ends:
-/// principal and key id NAME, forced command `roster-server gate`, no pty,
-/// no forwarding. ssh-keygen writes KEY's `-cert.pub` beside it; its path.
-pub fn sign(name: &str, key: &Path) -> Result<PathBuf, String> {
+/// principal NAME, key id NAME or NAME/ACCOUNT, forced command
+/// `roster-server gate`, no pty, no forwarding. ssh-keygen writes KEY's
+/// `-cert.pub` beside it; its path.
+pub fn sign(name: &str, account: Option<&str>, key: &Path) -> Result<PathBuf, String> {
     let plain = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
     if name.is_empty() || !name.chars().all(plain) {
         return Err(format!(
@@ -261,13 +267,14 @@ pub fn sign(name: &str, key: &Path) -> Result<PathBuf, String> {
     let dir = run_dir();
     let gate = std::env::current_exe().map_err(|e| e.to_string())?;
     let (ca, valid) = (dir.join("ca"), format!("-5m:0x{until:x}"));
+    let id = account.map_or(name.to_string(), |a| format!("{name}/{a}"));
     let force = format!("force-command={} gate", gate.display());
     let args = [
         "-q",
         "-s",
         &ca.to_string_lossy(),
         "-I",
-        name,
+        &id,
         "-n",
         name,
         "-V",

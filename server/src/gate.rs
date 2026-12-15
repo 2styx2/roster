@@ -346,10 +346,27 @@ fn inventory() -> Result<Vec<Value>, Fail> {
 }
 
 /// Refuse everything while the Server is itself a Host in a Mesh group or
-/// in any Caller's Scope. The Server is a Host named as this machine, or
-/// at one of its addresses (`ip -o addr`; loopback ones cover 127/8 and
-/// ::1), its hostname, `localhost` or an unspecified address.
+/// in any Caller's Scope.
 fn not_in_reach(policy: &Policy, hosts: &[Value]) -> Result<(), Fail> {
+    let server = server()?;
+    for h in hosts.iter().filter(|h| server(h)) {
+        let why = match policy.callers.iter().find(|(_, c)| reaches(c, h)) {
+            _ if h["mesh"] == true => "in a Mesh group".to_string(),
+            Some((c, _)) => format!("in {c}'s Scope"),
+            None => continue,
+        };
+        let n = name_of(h);
+        return Err(refuse(format!(
+            "the Server is Host '{n}', {why}; the gate runs nothing until an Admin takes it out"
+        )));
+    }
+    Ok(())
+}
+
+/// Whether a Host is the Server: named as this machine, or at one of its
+/// addresses (`ip -o addr`; loopback ones cover 127/8 and ::1), its
+/// hostname, `localhost` or an unspecified address.
+pub fn server() -> Result<impl Fn(&Value) -> bool, Fail> {
     let addrs = helper("ip", &["-o", "addr", "show"], "")?;
     let addrs: Vec<std::net::IpAddr> = (addrs.split_whitespace().collect::<Vec<_>>())
         .windows(2)
@@ -364,11 +381,12 @@ fn not_in_reach(policy: &Policy, hosts: &[Value]) -> Result<(), Fail> {
             .unwrap_or_default()
             .to_ascii_lowercase()
     };
-    let me =
-        |n: &str| !short(n).is_empty() && (short(n) == short(&host) || short(n) == "localhost");
-    for h in hosts {
+    let me = move |n: &str| {
+        !short(n).is_empty() && (short(n) == short(&host) || short(n) == "localhost")
+    };
+    Ok(move |h: &Value| {
         let ip = h["ip"].as_str().unwrap_or_default();
-        let server = me(name_of(h))
+        me(name_of(h))
             || match ip.parse::<std::net::IpAddr>() {
                 Ok(a) => {
                     addrs.contains(&a)
@@ -376,21 +394,8 @@ fn not_in_reach(policy: &Policy, hosts: &[Value]) -> Result<(), Fail> {
                         || (a.is_loopback() && addrs.iter().any(|m| m.is_loopback()))
                 }
                 Err(_) => me(ip),
-            };
-        if !server {
-            continue;
-        }
-        let why = match policy.callers.iter().find(|(_, c)| reaches(c, h)) {
-            _ if h["mesh"] == true => "in a Mesh group".to_string(),
-            Some((c, _)) => format!("in {c}'s Scope"),
-            None => continue,
-        };
-        let n = name_of(h);
-        return Err(refuse(format!(
-            "the Server is Host '{n}', {why}; the gate runs nothing until an Admin takes it out"
-        )));
-    }
-    Ok(())
+            }
+    })
 }
 
 /// `ls [--json] [FILTER]`: roster's own listing, cut to the Scope. A Host
