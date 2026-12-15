@@ -1,6 +1,7 @@
 //! roster-server: share roster from one Server. See roster-server(1).
 
 mod authority;
+mod callers;
 mod gate;
 mod log;
 mod policy;
@@ -15,6 +16,13 @@ commands (Admin: run as the service user):
   lock           destroy the day's CA and lock the vault
   status [--json]  locked or unlocked, until when, Callers today
   sign NAME KEY  certify KEY as Caller NAME until the vault locks
+  allow NAME --key FILE [--scope S,...] [--sudo]
+                 add or change a Caller and certify its key for today
+  revoke NAME    block a Caller's keys at once and drop it from the policy
+  revoke --all   replace the day's CA: every certificate dies, the vault
+                 stays unlocked
+  ls [--json]    Callers: kind, Scope, flags, certificate
+  log [NAME]     the gate's log, only NAME's requests when given
   version        print roster-server's version (also -V, --version)
   gate           not an Admin command: sshd runs it for a Caller; reads
                  the command as a JSON list of strings on stdin (only ls so
@@ -50,6 +58,9 @@ fn run() -> Result<(), String> {
         None | Some(Short('h') | Long("help")) => print!("{USAGE}"),
         Some(Value(cmd)) if authority::COMMANDS.iter().any(|c| cmd == *c) => {
             authority::command(&cmd.to_string_lossy(), &mut parser)?
+        }
+        Some(Value(cmd)) if callers::COMMANDS.iter().any(|c| cmd == *c) => {
+            callers::command(&cmd.to_string_lossy(), &mut parser)?
         }
         Some(Value(cmd)) if cmd == "gate" => std::process::exit(gate::run().into()),
         Some(Value(cmd)) if cmd != "version" => {

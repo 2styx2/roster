@@ -1,0 +1,271 @@
+//! Callers: `allow` adds one and certifies its key, `revoke` blocks one at
+//! once through sshd's revocation list (a KRL beside the policy), `revoke
+//! --all` replaces the day's CA, `ls` lists them, `log` shows the gate's log.
+
+use crate::authority::{self, fail};
+use crate::policy::{self, Caller, Kind};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+/// The Admin commands this module runs.
+pub const COMMANDS: &[&str] = &["allow", "revoke", "ls", "log"];
+
+/// sshd's `RevokedKeys` file: `~/.config/roster-server/revoked.krl`.
+pub fn krl() -> PathBuf {
+    policy::path().with_file_name("revoked.krl")
+}
+
+/// `allow|revoke|ls|log ...`; Err is a usage error.
+pub fn command(cmd: &str, parser: &mut lexopt::Parser) -> Result<(), String> {
+    use lexopt::prelude::*;
+    authority::admin_only(cmd);
+    let (mut name, mut key, mut scope) = (None::<String>, None, Vec::new());
+    let (mut sudo, mut json, mut all) = (false, false, false);
+    while let Some(arg) = parser.next().map_err(|e| e.to_string())? {
+        match arg {
+            Long("key") if cmd == "allow" => {
+                key = Some(PathBuf::from(parser.value().map_err(|e| e.to_string())?))
+            }
+            Long("scope") if cmd == "allow" => {
+                let v = parser
+                    .value()
+                    .map_err(|e| e.to_string())?
+                    .to_string_lossy()
+                    .into_owned();
+                scope.extend(v.split(',').map(String::from));
+            }
+            Long("sudo") if cmd == "allow" => sudo = true,
+            Long("json") if cmd == "ls" => json = true,
+            Long("all") if cmd == "revoke" && name.is_none() => all = true,
+            Value(v) if cmd != "ls" && name.is_none() && !all => {
+                name = Some(v.to_string_lossy().into_owned())
+            }
+            arg => return Err(arg.unexpected().to_string()),
+        }
+    }
+    if let Some(bad) = name.iter().chain(&scope).find(|n| !policy::is_name(n)) {
+        return Err(format!("'{bad}' isn't a name (letters, digits, . _ -)"));
+    }
+    match (cmd, name) {
+        ("allow", Some(name)) => {
+            let key = key.ok_or("allow needs --key FILE")?;
+            allow(&name, &key, scope, sudo)?
+        }
+        ("allow", None) => return Err("allow needs NAME --key FILE".into()),
+        ("revoke", _) if all => authority::revoke_all(),
+        ("revoke", Some(name)) => revoke(&name),
+        ("revoke", None) => return Err("revoke needs NAME or --all".into()),
+        ("ls", _) => ls(json),
+        (_, name) => log(name.as_deref()),
+    }
+    Ok(())
+}
+
+fn load() -> policy::Policy {
+    policy::load().unwrap_or_else(|e| match std::fs::exists(policy::path()) {
+        Ok(false) => policy::Policy::default(),
+        _ => fail(1, e),
+    })
+}
+
+fn save(policy: &policy::Policy) {
+    if let Err(e) = policy::save(policy) {
+        fail(1, e)
+    }
+}
+
+/// The group of Host NAME in the Inventory, if NAME is a Host.
+fn host_group(name: &str) -> Option<String> {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let inventory = crate::gate::home().join(".config/roster/roster.yml");
+    let out = Command::new(exe.with_file_name("roster"))
+        .arg("-c")
+        .arg(inventory)
+        .args(["ls", "--json"])
+        .stderr(Stdio::inherit())
+        .output();
+    let doc: serde_json::Value = match out {
+        Ok(o) if o.status.success() => serde_json::from_slice(&o.stdout).unwrap_or_default(),
+        _ => fail(1, "allow: can't read the Inventory with `roster ls --json`"),
+    };
+    let hosts = doc["hosts"].as_array().cloned().unwrap_or_default();
+    let host = hosts.iter().find(|h| h["name"] == name)?;
+    Some(host["group"].as_str().unwrap_or_default().to_string())
+}
+
+/// Whether ssh-keygen finds the key in FILE in the revocation list.
+fn revoked(file: &Path) -> bool {
+    let krl = krl();
+    krl.exists()
+        && Command::new("ssh-keygen")
+            .arg("-Qf")
+            .args([&krl, file])
+            .stdout(Stdio::null())
+            .status()
+            .is_ok_and(|s| !s.success())
+}
+
+/// Add KEYS (`TYPE BASE64` lines) to the revocation list, making it if new.
+fn revoke_keys(keys: &[&String]) {
+    let krl = krl();
+    let _ = std::fs::create_dir_all(krl.parent().unwrap());
+    let mut cmd = Command::new("ssh-keygen");
+    cmd.arg("-k").arg("-q");
+    if krl.exists() {
+        cmd.arg("-u");
+    }
+    let child = cmd
+        .arg("-f")
+        .arg(&krl)
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn();
+    let ok = child.is_ok_and(|mut c| {
+        let text: String = keys.iter().map(|k| format!("{k}\n")).collect();
+        let _ = c.stdin.take().unwrap().write_all(text.as_bytes());
+        c.wait().is_ok_and(|s| s.success())
+    });
+    if !ok {
+        fail(1, format!("revoke: can't update {}", krl.display()));
+    }
+}
+
+fn allow(name: &str, file: &Path, mut scope: Vec<String>, sudo: bool) -> Result<(), String> {
+    let text =
+        std::fs::read_to_string(file).map_err(|e| format!("--key {}: {e}", file.display()))?;
+    let key = text
+        .split_whitespace()
+        .take(2)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let fingerprint = Command::new("ssh-keygen").arg("-lf").arg(file).output();
+    if !fingerprint.is_ok_and(|o| o.status.success()) || text.lines().count() != 1 {
+        return Err(format!("--key {} isn't one public key", file.display()));
+    }
+    if revoked(file) {
+        fail(
+            1,
+            format!(
+                "allow: the key in {} is revoked: ask for a new one",
+                file.display()
+            ),
+        );
+    }
+    let kind = match host_group(name) {
+        Some(group) => {
+            if scope.is_empty() && group != "all" {
+                scope.push(group);
+            }
+            Kind::Host
+        }
+        None => Kind::Person,
+    };
+    if scope.is_empty() {
+        return Err(format!("'{name}' is a Person Caller: give --scope GROUPS"));
+    }
+    let mut policy = load();
+    let keys = [("-".to_string(), key)].into();
+    let caller = Caller {
+        kind,
+        scope,
+        sudo,
+        web: false,
+        keys,
+    };
+    // Keys the Caller had before and no longer has are blocked now.
+    if let Some(old) = policy.callers.get(name) {
+        let gone: Vec<_> = old
+            .keys
+            .values()
+            .filter(|k| !caller.keys.values().any(|n| n == *k))
+            .collect();
+        if !gone.is_empty() {
+            revoke_keys(&gone);
+        }
+    }
+    let kind = if kind == Kind::Host { "host" } else { "person" };
+    let line = format!("allowed {name}: {kind}, scope {}", caller.scope.join(","));
+    policy.callers.insert(name.into(), caller);
+    save(&policy);
+    if authority::until().is_none() {
+        println!("{line}; no certificate while the Server is locked");
+        return Ok(());
+    }
+    println!("{line}");
+    println!("{}", authority::sign(name, file)?.display());
+    Ok(())
+}
+
+fn revoke(name: &str) {
+    let mut policy = load();
+    let Some(caller) = policy.callers.remove(name) else {
+        fail(1, format!("revoke: '{name}' is not a Caller"));
+    };
+    let keys: Vec<_> = caller.keys.values().collect();
+    if !keys.is_empty() {
+        revoke_keys(&keys);
+    }
+    save(&policy);
+    authority::forget(name);
+    println!(
+        "roster-server: revoked {name}: its keys are in {}",
+        krl().display()
+    );
+}
+
+fn ls(json: bool) {
+    let policy = load();
+    let (issued, until) = (authority::issued(), authority::until().map(authority::utc));
+    let cert = |name: &String| until.clone().filter(|_| issued.contains(name));
+    if json {
+        let callers: Vec<_> = policy
+            .callers
+            .iter()
+            .map(|(name, c)| {
+                serde_json::json!({"name": name, "kind": c.kind, "scope": c.scope,
+                    "sudo": c.sudo, "web": c.web, "certificate": cert(name)})
+            })
+            .collect();
+        println!("{}", serde_json::json!({ "v": 1, "callers": callers }));
+        return;
+    }
+    for (name, c) in &policy.callers {
+        let kind = if c.kind == Kind::Host {
+            "host"
+        } else {
+            "person"
+        };
+        let flags: Vec<_> = [("sudo", c.sudo), ("web", c.web)]
+            .iter()
+            .filter(|f| f.1)
+            .map(|f| f.0)
+            .collect();
+        let flags = if flags.is_empty() {
+            "-".into()
+        } else {
+            flags.join(",")
+        };
+        let cert = cert(name).map_or("none".into(), |u| format!("until {u}"));
+        println!("{name}  {kind}  {}  {flags}  {cert}", c.scope.join(","));
+    }
+}
+
+/// The gate's log lines from the journal, only NAME's when given.
+fn log(name: Option<&str>) {
+    let out = Command::new("journalctl")
+        .args(["-t", "roster-server", "-o", "cat", "--no-pager"])
+        .stderr(Stdio::inherit())
+        .output();
+    let out = match out {
+        Ok(o) if o.status.success() => o.stdout,
+        _ => fail(1, "log: journalctl -t roster-server failed"),
+    };
+    let want = name.map(|n| format!(" caller={n} "));
+    for line in String::from_utf8_lossy(&out).lines() {
+        if want.as_ref().is_none_or(|w| line.contains(w.as_str())) {
+            println!("{line}");
+        }
+    }
+}
