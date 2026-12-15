@@ -97,7 +97,7 @@ jobs:
           }
           declare -f snap >"$RUNNER_TEMP/snap.sh"
           snap >"$RUNNER_TEMP/before"
-      - name: install (twice: a rerun changes nothing)
+      - name: install, twice (a rerun changes nothing)
         run: |
           sh scripts/server-install.sh
           sh scripts/server-install.sh >/dev/null
