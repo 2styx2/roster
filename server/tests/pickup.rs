@@ -438,3 +438,14 @@ fn roster_remote_fetches_the_certificate_when_missing_or_expired_then_runs() {
     assert!(out.stderr.contains("locked"), "{}", out.stderr);
     assert_eq!(read(&c, "ssh.log"), "pickup\n");
 }
+
+#[test]
+fn setup_works_on_a_machine_without_any_ssh_files() {
+    let srv = server("server-pickup-setup-bare-srv", true);
+    let c = client("server-pickup-setup-bare", &srv);
+    std::fs::remove_dir_all(c.home.join(".ssh")).unwrap();
+    let out = remote(&c, &["setup", "pat", "10.0.0.9"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(read(&c, ".ssh/config").ends_with("Include ~/.ssh/roster-server/config\n"));
+    assert!(read(&c, ".ssh/roster-server/config").contains("Port 22\n"));
+}

@@ -34,7 +34,7 @@ if [ "${1:-}" = setup ]; then
     Port $port
     User roster-server
     HostKeyAlias roster-server
-    UserKnownHostsFile ~/.ssh/roster-server/known_hosts
+    UserKnownHostsFile "$D/known_hosts"
     StrictHostKeyChecking yes
     IdentitiesOnly yes
     BatchMode yes
@@ -48,11 +48,11 @@ if [ "${1:-}" = setup ]; then
 # Written by roster-remote setup for $name: the Server's ssh aliases.
 Host roster-server
 $o
-    IdentityFile ~/.ssh/roster-server/id_ed25519
-    CertificateFile ~/.ssh/roster-server/id_ed25519-cert.pub
+    IdentityFile "$D/id_ed25519"
+    CertificateFile "$D/id_ed25519-cert.pub"
 Host roster-server-pickup
 $o
-    IdentityFile ~/.ssh/roster-server/pickup_ed25519
+    IdentityFile "$D/pickup_ed25519"
 EOF
 	inc='Include ~/.ssh/roster-server/config'
 	f=$HOME/.ssh/config
@@ -60,7 +60,7 @@ EOF
 	if ! grep -qxF "$inc" "$f" 2>/dev/null; then
 		t=$f.roster-remote-$$
 		if [ -f "$f" ]; then cp -p "$f" "$t"; fi
-		{ printf "# roster-server: the Server's ssh alias (roster-remote setup added these two lines)\n%s\n" "$inc"; cat "$f" 2>/dev/null; } >"$t" && mv -f "$t" "$f" || exit 1
+		{ printf "# roster-server: the Server's ssh alias (roster-remote setup added these two lines)\n%s\n" "$inc"; if [ -f "$f" ]; then cat "$f"; fi; } >"$t" && mv -f "$t" "$f" || exit 1
 	fi
 	echo "roster-remote: set up $name for $server port $port. The Server's host key (check it with your Admin):"
 	ssh-keygen -lf "$D/known_hosts"
