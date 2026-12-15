@@ -31,7 +31,7 @@ It talks to roster only by running it.
 roster and roster\-server are built from the same workspace and released
 from the same tag, so they print the same version.
 .SH COMMANDS
-.BR unlock ", " lock ", " status " and " sign
+.BR unlock ", " lock ", " status ", " sign ", " allow ", " revoke ", " ls " and " log
 are Admin commands: they run only as the service user,
 .BR roster\-server ,
 for example
@@ -93,6 +93,85 @@ its path is printed.
 .I NAME
 is letters, digits,
 .BR . ", " _ " and " \- .
+.TP
+.BI "allow " NAME " \-\-key " FILE "\fR [\fP\-\-scope \fIS\fP,...\fR] [\fP\-\-sudo\fR]\fP"
+Make
+.I NAME
+a Caller, or change it, and certify the public key in
+.I FILE
+for today as
+.B sign
+does (the certificate's path is printed; while the Server is locked there is
+none, and the line says so).
+.I NAME
+is a Host Caller when it is a Host in the Inventory, else a Person Caller.
+.B \-\-scope
+(comma-separated or repeated) gives the groups and Host names it may act on;
+a Host Caller without it gets its own group and nothing wider, a Person
+Caller must have it, and
+.B all
+(every Host) is only ever what was given.
+.B \-\-sudo
+lets it run commands as root on Hosts; without it, never.
+The policy keeps the key without its comment.
+A key in the revocation list is refused; a key the Caller held before and
+no longer holds goes into the revocation list.
+.TP
+.BI "revoke " NAME
+Block the Caller at once: its keys go into the revocation list sshd reads
+.RI ( ~/.config/roster\-server/revoked.krl ,
+an OpenSSH KRL made with
+.BR "ssh\-keygen \-k" ),
+which blocks each key and every certificate for it on the next connection,
+even inside its 12 hours; then the Caller leaves the policy.
+A revoked key can't be allowed again.
+.TP
+.B revoke \-\-all
+Destroy the day's CA, so every certificate dies at once, and make a new one
+good until the same vault session ends.
+The vault stays unlocked, so certificates are reissued (\fBallow\fP,
+\fBsign\fP) without the master password.
+While the Server is locked there is nothing to destroy and it stays locked.
+.TP
+.BR ls " [" \-\-json ]
+List the Callers, one per line:
+.IR "NAME KIND SCOPE FLAGS CERTIFICATE" ,
+where
+.I KIND
+is
+.B host
+or
+.BR person ,
+.I FLAGS
+is
+.BR sudo ,
+.BR web ,
+both or
+.BR \- ,
+and
+.I CERTIFICATE
+is
+.BI "until " TIME
+for a Caller certified today, else
+.BR none .
+.B \-\-json
+prints
+.BR "{\(dqv\(dq:1,\(dqcallers\(dq:[{\(dqname\(dq,\(dqkind\(dq,\(dqscope\(dq,\(dqsudo\(dq,\(dqweb\(dq,\(dqcertificate\(dq}]}" ,
+the certificate being its end or
+.BR null .
+.TP
+.BR log " [" \fINAME\fP ]
+Print the gate's log (see
+.BR LOG )
+from
+.BR "journalctl \-t roster\-server \-o cat" ;
+with
+.IR NAME ,
+only that Caller's requests.
+The service user reads its own journal entries; on a system journal it
+must be in the
+.B systemd\-journal
+group.
 .TP
 .B version
 Print roster\-server's version.
@@ -247,8 +326,10 @@ of the service user, one JSON object:
 .RS
 .nf
 {"callers": {
-  "app\-dev": {"scope": ["dev"]},
-  "ops\-box": {"scope": ["all"], "sudo": true, "web": true}
+  "app\-dev": {"kind": "host", "scope": ["dev"],
+              "keys": {"admin": "ssh\-ed25519 AAAA...", "root": "..."}},
+  "pat": {"kind": "person", "scope": ["all"], "sudo": true,
+          "keys": {"\-": "ssh\-ed25519 AAAA..."}}
 }}
 .fi
 .RE
@@ -262,19 +343,34 @@ The groups and Host names the Caller may act on;
 .B all
 is every Host.
 .TP
+.B kind
+.B host
+(a Host Caller) or
+.B person
+(a Person Caller, the default).
+.TP
 .B sudo
 .B true
 lets the Caller use
-.BR "run \-\-sudo" ;
-default
+.B run \-\-sudo
+(commands as root on Hosts); default
 .BR false .
 .TP
 .B web
 .B true
 lets the Caller use
-.BR web ;
-default
+.B web
+(call web APIs); default
 .BR false .
+.TP
+.B keys
+The Caller's public keys
+.RI ( "TYPE BASE64" )
+by account;
+.B \-
+is a Person Caller's one key.
+.B revoke
+puts them in the revocation list.
 .PP
 Names are letters, digits,
 .BR . ,
@@ -338,7 +434,7 @@ Error: the vault didn't unlock or lock, the CA can't be made, ssh\-keygen
 failed, the policy won't load, or roster can't run.
 .TP
 .B 2
-Usage error: an unknown command or option.
+Usage error: an unknown command or option, a missing or bad argument.
 .TP
 .B 65
 .BR gate :
@@ -378,7 +474,29 @@ Exit 75.
 .B unlock: the vault stayed locked, and so does the Server
 .TQ
 .B lock: the CA is gone, but the vault didn't lock
+.TQ
+.BI "allow: the key in " FILE " is revoked: ask for a new one"
+.TQ
+.B allow: can't read the Inventory with `roster ls \-\-json`
+.TQ
+.BI "revoke: '" NAME "' is not a Caller"
+.TQ
+.BI "revoke: can't update " KRL
+.TQ
+.B revoke \-\-all: every certificate is dead, but no new CA could be made: run `roster\-server unlock`
+.TQ
+.B log: journalctl \-t roster\-server failed
 Exit 1.
+.PP
+Usage errors of
+.BR allow ,
+with the hint, exit 2:
+.TP
+.BI "'" NAME "' is a Person Caller: give \-\-scope GROUPS"
+.TQ
+.BI "\-\-key " FILE " isn't one public key"
+.TQ
+.BI "'" NAME "' isn't a name (letters, digits, . _ \-)"
 .PP
 The gate's refusals are one line, no hint:
 .TP
@@ -444,6 +562,13 @@ read only by a debug build, for tests.
 .TP
 .I ~/.config/roster\-server/policy.json
 The policy.
+.TP
+.I ~/.config/roster\-server/revoked.krl
+The revocation list, sshd's
+.BR RevokedKeys .
+sshd refuses every key while the file named there is missing, so the
+install makes an empty one
+.RB ( "ssh\-keygen \-k \-f" ).
 .TP
 .I ~/.config/roster/roster.yml
 The Server's Inventory, the only one the gate runs roster on.
