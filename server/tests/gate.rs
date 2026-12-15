@@ -10,8 +10,16 @@ const INVENTORY: &str = "\
 groups:
   dev:
     hosts:
-      box-a: {ip: 10.0.0.5, user: admin, title: Box A}
+      box-a:
+        ip: 10.0.0.5
+        user: admin
+        title: Box A
+        services:
+          api: {port: 8443, user: ops, auth: bw:api-a}
       box-b: {ip: 10.0.0.6, user: ops}
+  net:
+    hosts:
+      sw-01: {ip: 10.0.0.9, user: netops, enroll: false, auth: bw:sw-01}
   hypervisors:
     hosts:
       esx-02: {ip: 198.51.100.12, user: root, type: esxi}
@@ -19,20 +27,65 @@ groups:
 
 const POLICY: &str = r#"{"callers": {
   "app-dev": {"scope": ["dev"]},
-  "ops-box": {"scope": ["all"]}
+  "ops-box": {"scope": ["all"]},
+  "one-box": {"scope": ["box-a"]},
+  "lead": {"scope": ["dev", "net"], "sudo": true, "web": true}
 }}"#;
 
+/// The fake vault: sw-01's ssh password and box-a's api Login.
+const ITEMS: &str = concat!(
+    r#"{"object":"item","name":"sw-01","login":{"username":"netops","password":"pw-sw01-made-up"}}"#,
+    "\n",
+    r#"{"object":"item","name":"api-a","login":{"username":"ops","password":"pw-api-made-up"}}"#,
+);
+
+/// What the gate gives roster is HOME and PATH only, so the fakes take
+/// their settings from `$HOME/fake.env`: wrappers in HOME/bin source it
+/// and run roster's fakes (the real ssh-keygen stays on PATH).
+const FAKES: &[&str] = &["ssh", "curl", "bw", "keyctl", "sudo"];
+
 /// A Server's service user: the Inventory and the policy in their fixed
-/// places, the journal faked, and a certificate for `key_id` exposed the
-/// way sshd's ExposeAuthInfo does.
+/// places, unlocked (a CA and an `until` in the run dir), the vault session
+/// in the fake keyring, the journal faked, and a certificate for `key_id`
+/// exposed the way sshd's ExposeAuthInfo does.
 fn server(name: &str, key_id: &str) -> Sandbox {
     let mut s = Sandbox::new(name);
     s.write(".config/roster/roster.yml", INVENTORY);
     s.write(".config/roster-server/policy.json", POLICY);
+    s.write(".fake-keyring/roster:bw-session", "session-made-up-77e2");
+    s.write(
+        "fake.env",
+        &format!("FAKE_SSH_RUN=1\nFAKE_SSH_ASKPASS=\"netops@10.0.0.9's password: \"\nFAKE_BW_ITEMS='{ITEMS}'\n"),
+    );
+    for fake in FAKES {
+        let real = root().join("tests/fakes").join(fake);
+        let path = s.write(
+            &format!("bin/{fake}"),
+            &format!(
+                "#!/bin/sh\nset -a\n. \"$HOME/fake.env\"\nexec {} \"$@\"\n",
+                real.display()
+            ),
+        );
+        std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+    }
+    let until = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 3600;
+    // Short: roster's askpass socket goes in it (XDG_RUNTIME_DIR).
+    let run = std::env::temp_dir().join(format!("rst-{name}"));
+    let _ = std::fs::remove_dir_all(&run);
+    std::fs::create_dir_all(&run).unwrap();
+    std::fs::write(run.join("ca"), "made-up CA\n").unwrap();
+    std::fs::write(run.join("until"), format!("{until}\n")).unwrap();
+    s.set_env("ROSTER_SERVER_RUN", run.to_str().unwrap());
     let fakes = root().join("server/tests/fakes");
+    let bin = s.home.join("bin");
     s.set_env(
         "ROSTER_SERVER_TEST_PATH",
-        &format!("{}:/usr/bin:/bin", fakes.display()),
+        &format!("{}:{}:/usr/bin:/bin", bin.display(), fakes.display()),
     );
     let auth = certify(&s, key_id);
     s.set_env("SSH_USER_AUTH", auth.to_str().unwrap());
@@ -156,7 +209,7 @@ fn the_caller_comes_from_the_certificate_not_the_input() {
     let s = server("server-gate-identity-2", "ops-box/root");
     let out = gate(&s, r#"["ls"]"#);
     assert_eq!(out.code, 0, "{}", out.stderr);
-    assert_eq!(out.stdout.lines().count(), 3, "{}", out.stdout);
+    assert_eq!(out.stdout.lines().count(), 4, "{}", out.stdout);
 }
 
 #[test]
@@ -206,7 +259,6 @@ fn any_other_command_is_refused_in_one_line() {
     let s = server("server-gate-refused", "app-dev/admin");
     for input in [
         r#"["add","box-z","--ip","10.0.0.9"]"#,
-        r#"["run","box-a","--","id"]"#,
         r#"["setup"]"#,
         r#"["ssh","box-a"]"#,
         r#"["hello"]"#,
@@ -350,4 +402,368 @@ fn a_missing_policy_is_an_error() {
     let out = gate(&s, r#"["ls"]"#);
     assert_eq!((out.code, &*out.stdout), (1, ""));
     assert!(out.stderr.contains("policy"), "{}", out.stderr);
+}
+
+fn read(s: &Sandbox, file: &str) -> String {
+    std::fs::read_to_string(s.home.join(file)).unwrap_or_default()
+}
+
+fn sorted(text: &str) -> Vec<&str> {
+    let mut lines: Vec<_> = text.lines().collect();
+    lines.sort();
+    lines
+}
+
+#[test]
+fn run_reaches_the_hosts_in_scope_with_rosters_output_and_codes() {
+    let s = server("server-gate-run", "app-dev/admin");
+    let out = gate(&s, r#"["run","dev","--","echo","$FAKE_SSH_HOST"]"#);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(sorted(&out.stdout), ["box-a: box-a", "box-b: box-b"]);
+    let out = gate(&s, r#"["run","--json","box-b","--","echo","hi"]"#);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let doc: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
+    assert_eq!(doc["v"], 1);
+    assert_eq!(doc["hosts"][0]["stdout"], "hi\n");
+    // roster's own failure: exit 1 and its line.
+    let out = gate(&s, r#"["run","box-a","--","exit","3"]"#);
+    assert_eq!(out.code, 1);
+    assert_eq!(out.stderr, "roster: run: failed on box-a\n");
+    assert!(
+        journal(&s).contains("hosts=box-a exit=1 "),
+        "{}",
+        journal(&s)
+    );
+}
+
+#[test]
+fn a_password_host_runs_through_the_servers_vault() {
+    let s = server("server-gate-run-password", "lead/admin");
+    let out = gate(&s, r#"["run","sw-01","--","echo","up"]"#);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(out.stdout, "sw-01: up\n");
+    assert_eq!(read(&s, "askpass.got"), "pw-sw01-made-up\n");
+    assert!(!journal(&s).contains("pw-sw01"), "{}", journal(&s));
+}
+
+#[test]
+fn run_sudo_needs_the_callers_grant() {
+    let s = server("server-gate-sudo", "lead/admin");
+    let out = gate(&s, r#"["run","--sudo","box-a","--","id"]"#);
+    // Granted: roster's own answer (box-a has no sudo password to give).
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    assert!(out.stderr.starts_with("roster: box-a: "), "{}", out.stderr);
+    let s = server("server-gate-no-sudo", "app-dev/admin");
+    let out = gate(&s, r#"["run","--sudo","box-a","--","id"]"#);
+    assert_eq!((out.code, &*out.stdout), (77, ""), "{}", out.stderr);
+    assert_eq!(read(&s, "ssh.log"), "");
+}
+
+#[test]
+fn check_reports_hosts_in_scope_password_hosts_included() {
+    use std::net::TcpListener;
+    let open = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = open.local_addr().unwrap().port();
+    let s = server("server-gate-check", "lead/admin");
+    s.write(
+        ".config/roster/roster.yml",
+        &format!(
+            "groups:\n  dev:\n    hosts:\n      box-a: {{ip: 127.0.0.1, port: {port}, user: admin}}\n  \
+             net:\n    hosts:\n      sw-01: {{ip: 127.0.0.1, port: {port}, user: netops, \
+             enroll: false, auth: bw:sw-01}}\n  hypervisors:\n    hosts:\n      \
+             esx-02: {{ip: 127.0.0.1, port: {port}, user: root}}\n"
+        ),
+    );
+    let out = gate(&s, r#"["check"]"#);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(
+        out.stdout.contains("box-a") && out.stdout.contains("sw-01"),
+        "{}",
+        out.stdout
+    );
+    assert!(!out.stdout.contains("esx-02"), "{}", out.stdout);
+    let out = gate(&s, r#"["check","--json","sw-01"]"#);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let doc: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
+    assert_eq!(doc["v"], 1, "{}", out.stdout);
+    let out = gate(&s, r#"["check","esx-02"]"#);
+    assert_eq!((out.code, &*out.stdout), (77, ""), "{}", out.stderr);
+}
+
+/// A body and header full of quoting, as Claude might send them.
+const TRICKY: &str = "--{\"name\": \"x y\", \"q\": 'it''s'}\n\t$(id) `id`; | & > * \\ -- -d @x";
+
+#[test]
+fn web_bodies_and_headers_reach_curl_byte_for_byte() {
+    let mut s = server("server-gate-web", "lead/admin");
+    let header = "X-Note: a 'b' \"c\" $HOME";
+    let input = serde_json::json!([
+        "web", "-d", TRICKY, "-H", header, "box-a", "api", "POST", "/v1/jobs"
+    ]);
+    let out = gate(&s, &input.to_string());
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let (stdin, argv) = (read(&s, "curl.stdin"), read(&s, "curl.log"));
+    assert!(stdin.contains("pw-api-made-up"), "{stdin}");
+    // Exactly what roster itself gives curl for the same arguments.
+    std::fs::remove_file(s.home.join("curl.stdin")).unwrap();
+    std::fs::remove_file(s.home.join("curl.log")).unwrap();
+    s.set_env("FAKE_BW_ITEMS", ITEMS);
+    let own = s.roster(&[
+        "-c",
+        ".config/roster/roster.yml",
+        "web",
+        "-d",
+        TRICKY,
+        "-H",
+        header,
+        "box-a",
+        "api",
+        "POST",
+        "/v1/jobs",
+    ]);
+    assert_eq!(own.code, 0, "{}", own.stderr);
+    assert_eq!(read(&s, "curl.stdin"), stdin);
+    assert_eq!(read(&s, "curl.log"), argv);
+    // Neither the body nor the header (nor the Login) is logged.
+    let log = journal(&s);
+    assert!(
+        log.contains("cmd=[\"web\",\"-d\",") && log.contains("hosts=box-a exit=0"),
+        "{log}"
+    );
+    for secret in ["x y", "X-Note", "$(id)", "pw-api"] {
+        assert!(!log.contains(secret), "{secret}: {log}");
+    }
+}
+
+#[test]
+fn run_commands_reach_ssh_as_roster_sends_them() {
+    let mut s = server("server-gate-run-args", "app-dev/admin");
+    let input = serde_json::json!(["run", "box-a", "--", "printf", "%s", TRICKY]);
+    let out = gate(&s, &input.to_string());
+    let via_gate = read(&s, "ssh.log");
+    std::fs::remove_file(s.home.join("ssh.log")).unwrap();
+    s.set_env("FAKE_SSH_RUN", "1");
+    let own = s.roster(&[
+        "-c",
+        ".config/roster/roster.yml",
+        "run",
+        "box-a",
+        "--",
+        "printf",
+        "%s",
+        TRICKY,
+    ]);
+    assert_eq!((own.code, own.stdout), (out.code, out.stdout));
+    assert_eq!(read(&s, "ssh.log"), via_gate);
+}
+
+#[test]
+fn every_way_past_the_scope_or_onto_the_server_is_refused() {
+    let s = server("server-gate-refusals", "lead/admin");
+    for input in [
+        r#"["-c","/tmp/other.yml","run","box-a","--","id"]"#,
+        r#"["run","-c","/tmp/other.yml","box-a","--","id"]"#,
+        r#"["run","--config=/tmp/other.yml","box-a","--","id"]"#,
+        r#"["ROSTER_CONFIG=/tmp/other.yml","ls"]"#,
+        r#"["run","esx-02","--","id"]"#,
+        r#"["run","dev,esx-02","--","id"]"#,
+        r#"["run","hypervisors","--","id"]"#,
+        r#"["run","nope-9","--","id"]"#,
+        r#"["run","box-a","id"]"#,
+        r#"["run","box-a","--"]"#,
+        r#"["run","--","box-a","--","id"]"#,
+        r#"["run","--json=1","box-a","--","id"]"#,
+        r#"["run","--json","--json","box-a","--","id"]"#,
+        r#"["run","box-a","box-b","--","id"]"#,
+        r#"["check","esx-02"]"#,
+        r#"["check","--long"]"#,
+        r#"["check","dev","net"]"#,
+        r#"["web","esx-02","api","GET","/"]"#,
+        r#"["web","-d","@/etc/passwd","box-a","api","POST","/"]"#,
+        r#"["web","-d","@-","box-a","api","POST","/"]"#,
+        r#"["web","-H","@/etc/passwd","box-a","api","GET","/"]"#,
+        r#"["web","-dx","box-a","api","POST","/"]"#,
+        r#"["web","--data=x","box-a","api","POST","/"]"#,
+        r#"["web","-K","/etc/passwd","box-a","api","GET","/"]"#,
+        r#"["web","-d","a","-d","b","box-a","api","POST","/"]"#,
+        r#"["web","box-a","GET"]"#,
+        r#"["web","box-a","-X","GET","/"]"#,
+        r#"["web","-d"]"#,
+        r#"["add","box-z","--ip","10.0.0.9","--auth","cmd:id"]"#,
+        r#"["sync"]"#,
+        r#"["setup","--no-mesh"]"#,
+        r#"["vault","unlock"]"#,
+        r#"["pick"]"#,
+        r#"["ssh","-o","ProxyCommand=sh -c id","box-a"]"#,
+        r#"["hello"]"#,
+        r#"["help","plugins"]"#,
+        r#"["version"]"#,
+    ] {
+        let out = gate(&s, input);
+        assert_eq!(out.code, 77, "{input}: {}", out.stderr);
+        assert_eq!(out.stdout, "", "{input}");
+        assert_eq!(out.stderr.lines().count(), 1, "{input}: {}", out.stderr);
+        assert!(
+            out.stderr.starts_with("roster-server: refused: "),
+            "{input}: {}",
+            out.stderr
+        );
+    }
+    // Nothing ran anywhere.
+    for file in ["ssh.log", "curl.log", "bw.log"] {
+        assert_eq!(read(&s, file), "", "{file}");
+    }
+    // Each refusal is logged with its reason, never the body or header file.
+    let log = journal(&s);
+    assert_eq!(log.lines().count(), 37, "{log}");
+    assert!(
+        log.lines()
+            .all(|l| l.contains(" exit=77 ") && l.contains(" reason=\"refused: ")),
+        "{log}"
+    );
+    assert!(!log.contains("/etc/passwd"), "{log}");
+}
+
+#[test]
+fn a_group_reaching_one_host_outside_the_scope_is_refused_whole() {
+    let s = server("server-gate-group", "one-box/admin");
+    let out = gate(&s, r#"["run","dev","--","echo","hi"]"#);
+    assert_eq!((out.code, &*out.stdout), (77, ""), "{}", out.stderr);
+    assert_eq!(read(&s, "ssh.log"), "");
+    let out = gate(&s, r#"["run","box-a","--","echo","hi"]"#);
+    assert_eq!(
+        (out.code, &*out.stdout),
+        (0, "box-a: hi\n"),
+        "{}",
+        out.stderr
+    );
+}
+
+#[test]
+fn web_needs_the_callers_grant() {
+    let s = server("server-gate-no-web", "app-dev/admin");
+    let out = gate(&s, r#"["web","box-a","api","GET","/v1/status"]"#);
+    assert_eq!((out.code, &*out.stdout), (77, ""), "{}", out.stderr);
+    assert_eq!(read(&s, "curl.log"), "");
+}
+
+#[test]
+fn control_characters_where_they_dont_belong_are_malformed() {
+    let s = server("server-gate-control", "lead/admin");
+    for input in [
+        r#"["ls","box-a\u0007"]"#,
+        r#"["l\ns"]"#,
+        r#"["run","box-a","--","echo","\u001b[31m"]"#,
+        r#"["web","-H","X: a\r\nY: b","box-a","api","GET","/"]"#,
+        r#"["web","-d","a\u0000b","box-a","api","POST","/"]"#,
+        r#"["web","box-a","api","GET","/a\tb"]"#,
+    ] {
+        let out = gate(&s, input);
+        assert_eq!(out.code, 65, "{input}: {}", out.stderr);
+        assert_eq!(out.stderr.lines().count(), 1, "{input}: {}", out.stderr);
+    }
+    // Newlines and tabs belong in a body and a command.
+    let out = gate(&s, r#"["run","box-a","--","printf '%s' 'a\tb\nc'"]"#);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(read(&s, "curl.log"), "");
+}
+
+#[test]
+fn the_gate_refuses_everything_while_the_server_is_in_a_scope() {
+    let s = server("server-gate-self", "app-dev/admin");
+    // The Server's own address is box-b's: in app-dev's Scope.
+    s.write("ip.out", "2: eth0    inet 10.0.0.6/24 scope global eth0\n");
+    let out = gate(&s, r#"["ls"]"#);
+    assert_eq!((out.code, &*out.stdout), (77, ""), "{}", out.stderr);
+    assert!(out.stderr.contains("box-b"), "{}", out.stderr);
+    // A loopback Host is the Server too, when it has a loopback address.
+    s.write("ip.out", "1: lo    inet 127.0.0.1/8 scope host lo\n");
+    s.write(
+        ".config/roster/roster.yml",
+        "groups:\n  dev:\n    hosts:\n      box-a: {ip: 127.0.0.2, user: admin}\n",
+    );
+    let out = gate(&s, r#"["ls"]"#);
+    assert_eq!((out.code, &*out.stdout), (77, ""), "{}", out.stderr);
+    // Its own name, though no Caller reaches it: in a Mesh group.
+    std::fs::remove_file(s.home.join("ip.out")).unwrap();
+    let me = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap();
+    s.write(
+        ".config/roster/roster.yml",
+        &format!(
+            "defaults: {{user: admin}}\ngroups:\n  dev:\n    hosts:\n      box-a: 10.0.0.5\n  infra:\n    mesh: true\n    \
+             hosts:\n      {}: 10.0.0.77\n",
+            me.trim()
+        ),
+    );
+    s.write(
+        ".config/roster-server/policy.json",
+        r#"{"callers": {"app-dev": {"scope": ["dev"]}}}"#,
+    );
+    let out = gate(&s, r#"["ls"]"#);
+    assert_eq!((out.code, &*out.stdout), (77, ""), "{}", out.stderr);
+    assert!(out.stderr.contains("Mesh"), "{}", out.stderr);
+}
+
+#[test]
+fn a_locked_or_expired_server_refuses_with_its_own_code() {
+    let s = server("server-gate-locked", "app-dev/admin");
+    let run = std::env::temp_dir().join("rst-server-gate-locked");
+    std::fs::write(run.join("until"), "1000\n").unwrap();
+    let out = gate(&s, r#"["ls"]"#);
+    assert_eq!((out.code, &*out.stdout), (75, ""), "{}", out.stderr);
+    assert_eq!(
+        out.stderr,
+        "roster-server: the Server is locked: an Admin runs `roster-server unlock`\n"
+    );
+    std::fs::remove_dir_all(&run).unwrap();
+    let out = gate(&s, r#"["run","box-a","--","id"]"#);
+    assert_eq!(out.code, 75, "{}", out.stderr);
+    assert_eq!(read(&s, "ssh.log"), "");
+    assert!(journal(&s).contains(" exit=75 "), "{}", journal(&s));
+}
+
+#[test]
+fn plain_ssh_sends_a_simple_command_without_json() {
+    let mut s = server("server-gate-ssh-command", "app-dev/admin");
+    s.set_env("SSH_ORIGINAL_COMMAND", "run  box-a -- echo hi");
+    let out = gate(&s, "");
+    assert_eq!(
+        (out.code, &*out.stdout),
+        (0, "box-a: hi\n"),
+        "{}",
+        out.stderr
+    );
+    // JSON on stdin wins.
+    let out = gate(&s, r#"["ls","box-b"]"#);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(out.stdout.starts_with("box-b "), "{}", out.stdout);
+    // Quoting needs the JSON form.
+    s.set_env("SSH_ORIGINAL_COMMAND", "run box-a -- echo 'a b'");
+    let out = gate(&s, "");
+    assert_eq!(out.code, 65, "{}", out.stderr);
+}
+
+#[test]
+fn two_gates_at_once_both_complete() {
+    let s = server("server-gate-together", "app-dev/admin");
+    s.write("in1", r#"["run","box-a","--","sleep 0.3; echo one"]"#);
+    s.write("in2", r#"["run","box-b","--","sleep 0.3; echo two"]"#);
+    let exe = bin("roster-server");
+    let out = s.run(
+        std::path::Path::new("/bin/sh"),
+        &[
+            "-c",
+            "\"$0\" gate <in1 >out1 & \"$0\" gate <in2 >out2 & wait",
+            exe.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(read(&s, "out1"), "box-a: one\n");
+    assert_eq!(read(&s, "out2"), "box-b: two\n");
+    assert_eq!(
+        journal(&s).matches(" exit=0 ").count(),
+        2,
+        "{}",
+        journal(&s)
+    );
 }
