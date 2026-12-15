@@ -236,6 +236,10 @@ const DOCUMENTED: &[&str] = &[
     "deleted by hand",
     ".B setup \\-\\-undo \\-\\-dry\\-run",
     "Mesh cleanup failed",
+    // setup --no-mesh (ticket #67)
+    ".RB [ \\-\\-no\\-mesh ]",
+    ".B setup \\-\\-undo \\-\\-no\\-mesh",
+    "skips step 8 on every Host",
     // web (ticket #18)
     ".BI \"web \" \"HOST \"",
     "curl (1)",
