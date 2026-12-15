@@ -102,15 +102,17 @@ if (-not $to -or [string]::CompareOrdinal([DateTime]::Now.ToString('s'), "$to") 
 	if (-not (Test-Path "$D/pickup_ed25519")) { locked }
 	fetch
 }
-$OutputEncoding = New-Object Text.UTF8Encoding $false
-$req = ConvertTo-Json -InputObject ([string[]]$a) -Compress
+# The list as JSON with each non-ASCII character as \uXXXX: the same bytes
+# in whatever encoding Windows PowerShell writes ssh's stdin with.
+$req = [regex]::Replace((ConvertTo-Json -InputObject ([string[]]$a) -Compress), '[^\x00-\x7F]', { param($m) '\u{0:x4}' -f [int][char]$m.Value })
 $log = [IO.Path]::GetTempFileName()
 # UTF-8 without a BOM both ways while ssh runs, put back after: Windows
 # PowerShell starts a program's stdin in the console's input encoding (a
 # BOM first, on a UTF-8 console) and reads its output in the console's
 # code page.
+$utf8 = New-Object Text.UTF8Encoding $false
 $was = [Console]::InputEncoding, [Console]::OutputEncoding
-try { [Console]::InputEncoding = $OutputEncoding; [Console]::OutputEncoding = $OutputEncoding } catch {}
+try { [Console]::InputEncoding = $utf8; [Console]::OutputEncoding = $utf8 } catch {}
 # sshd refused the certificate (the day's CA is gone: locked).
 function refused($code) { $code -eq 255 -and (Select-String -Quiet 'Permission denied' $log) }
 try {

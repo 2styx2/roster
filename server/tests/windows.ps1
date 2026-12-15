@@ -190,11 +190,11 @@ check ($LASTEXITCODE -eq 0) 'cmd ran it'
 same $tricky 'cmd'
 # Git Bash: its roster-remote, sh quoting, no MSYS path conversion.
 Set-Content -NoNewline "$W/t.sh" ((@'
-"RR/bin/roster-remote" run box-a -- echo 'a b' "it's" 'say "hi"' '{"k": [1, "v"]}' 'back\slash\' "$(printf 'tab\tx')" '%PATH%' '&|<>^' '$HOME' '*' -d --json "$(printf 'two\nlines')" /etc/hosts ''
-'@ -replace 'RR', ($W -replace '\\', '/')) + "`n")
+"RR/bin/roster-remote" run box-a -- echo 'a b' "it's" 'say "hi"' '{"k": [1, "v"]}' 'back\slash\' "$(printf 'tab\tx')" '%PATH%' '&|<>^' '$HOME' '*' -d --json "$(printf 'two\nlines')" 'NONASCII' /etc/hosts ''
+'@ -replace 'RR', ($W -replace '\\', '/') -replace 'NONASCII', $ps_more[1]) + "`n")
 & "$env:ProgramFiles\Git\bin\bash.exe" "$W/t.sh"
 check ($LASTEXITCODE -eq 0) 'Git Bash ran it'
-same ($tricky + @("two`nlines", '/etc/hosts', '')) 'Git Bash'
+same ($tricky + @("two`nlines", $ps_more[1], '/etc/hosts', '')) 'Git Bash'
 
 # --- Locked: the gate's 75 passes through; refused or expired: one line ---
 $err = "$W/err"
