@@ -51,7 +51,7 @@ pub fn until() -> Option<u64> {
 
 /// Unix seconds as `YYYY-MM-DDTHH:MM:SSZ` (days to a civil date, per
 /// Howard Hinnant's algorithm).
-fn utc(t: u64) -> String {
+pub fn utc(t: u64) -> String {
     let (z, s) = (t / 86400 + 719468, t % 86400);
     let (era, doe) = (z / 146097, z % 146097);
     let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
@@ -82,7 +82,7 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
 
 /// Admin commands run only as the service user: `roster-server`, or
 /// `$ROSTER_SERVER_USER` (tests; sshd never passes it from a Caller).
-fn admin_only(cmd: &str) {
+pub fn admin_only(cmd: &str) {
     let user = std::env::var("ROSTER_SERVER_USER").unwrap_or_else(|_| "roster-server".into());
     if run("id", &["-un"]).as_deref().map(str::trim) != Some(user.as_str()) {
         fail(
@@ -144,22 +144,7 @@ fn unlock() {
         let _ = std::fs::remove_dir_all(&dir);
         fail(1, "unlock: the vault stayed locked, and so does the Server");
     }
-    let ca = format!("{dirs}/ca");
-    let made = run(
-        "ssh-keygen",
-        &[
-            "-q",
-            "-t",
-            "ed25519",
-            "-N",
-            "",
-            "-C",
-            "roster-server day CA",
-            "-f",
-            &ca,
-        ],
-    );
-    if made.is_none() || std::fs::write(dir.join("until"), format!("{until}\n")).is_err() {
+    if !make_ca(&dir, until) {
         let _ = std::fs::remove_dir_all(&dir);
         fail(
             1,
@@ -167,6 +152,71 @@ fn unlock() {
         );
     }
     println!("roster-server: unlocked until {}", utc(until));
+}
+
+/// Make the day's CA in DIR, good until UNTIL; false if it can't.
+fn make_ca(dir: &Path, until: u64) -> bool {
+    let ca = dir.join("ca");
+    let args = [
+        "-q",
+        "-t",
+        "ed25519",
+        "-N",
+        "",
+        "-C",
+        "roster-server day CA",
+        "-f",
+    ];
+    let made = Command::new("ssh-keygen").args(args).arg(&ca).status();
+    made.is_ok_and(|s| s.success())
+        && std::fs::write(dir.join("until"), format!("{until}\n")).is_ok()
+}
+
+/// `revoke --all`: destroy the day's CA, so every certificate dies at once,
+/// and make a new one for the rest of the same vault session, so
+/// certificates can be reissued without the master password.
+pub fn revoke_all() {
+    let dir = run_dir();
+    let until = until();
+    for file in ["ca", "ca.pub", "issued"] {
+        let _ = std::fs::remove_file(dir.join(file));
+    }
+    match until {
+        None => println!("roster-server: every certificate is dead; the Server is locked"),
+        Some(u) if make_ca(&dir, u) => println!(
+            "roster-server: every certificate is dead; the vault stays unlocked and a new CA signs until {}",
+            utc(u)
+        ),
+        Some(_) => fail(
+            1,
+            "revoke --all: every certificate is dead, but no new CA could be made: run `roster-server unlock`",
+        ),
+    }
+}
+
+/// Drop NAME from today's certified Callers.
+pub fn forget(name: &str) {
+    let path = run_dir().join("issued");
+    if let Ok(issued) = std::fs::read_to_string(&path) {
+        let kept: String = issued
+            .lines()
+            .filter(|l| *l != name)
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let _ = std::fs::write(path, kept);
+    }
+}
+
+/// The Callers certified today, each once; none while locked.
+pub fn issued() -> Vec<String> {
+    if until().is_none() {
+        return Vec::new();
+    }
+    let issued = std::fs::read_to_string(run_dir().join("issued")).unwrap_or_default();
+    let mut names: Vec<String> = issued.lines().map(String::from).collect();
+    names.sort_unstable();
+    names.dedup();
+    names
 }
 
 fn lock() {
@@ -182,20 +232,8 @@ fn lock() {
     println!("roster-server: locked");
 }
 
-/// The Callers signed today, each once; none while locked.
-fn callers() -> usize {
-    if until().is_none() {
-        return 0;
-    }
-    let issued = std::fs::read_to_string(run_dir().join("issued")).unwrap_or_default();
-    let mut names: Vec<&str> = issued.lines().collect();
-    names.sort_unstable();
-    names.dedup();
-    names.len()
-}
-
 fn status(json: bool) {
-    let (until, n) = (until().map(utc), callers());
+    let (until, n) = (until().map(utc), issued().len());
     match (json, until) {
         (true, Some(u)) => println!("{{\"state\":\"unlocked\",\"until\":\"{u}\",\"callers\":{n}}}"),
         (true, None) => println!("{{\"state\":\"locked\",\"until\":null,\"callers\":0}}"),
