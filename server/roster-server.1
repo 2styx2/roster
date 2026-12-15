@@ -6,6 +6,9 @@ roster\-server \- share roster from one Server
 .B version
 .br
 .B roster\-server
+.B gate
+.br
+.B roster\-server
 .RB [ \-h | \-\-help ]
 .RB [ \-V | \-\-version ]
 .SH DESCRIPTION
@@ -22,6 +25,138 @@ from the same tag, so they print the same version.
 .TP
 .B version
 Print roster\-server's version.
+.TP
+.B gate
+Run by sshd, never by hand: the forced command of every Caller's
+certificate.
+It takes the Caller from the certificate sshd accepted (see
+.BR "CALLER IDENTITY" ),
+reads the command as one JSON list of strings on stdin, such as
+.B [\(dqls\(dq,\(dq\-\-json\(dq]
+(at most 64 KiB; nothing else is accepted), checks it against the
+Caller's entry in the policy, runs roster, and writes one log line.
+.IP
+roster is the
+.B roster
+beside
+.B roster\-server
+(they install together), run as
+.BI "roster \-c " ~/.config/roster/roster.yml
+from the service user's HOME, with only
+.B HOME
+and
+.B PATH=/usr/local/bin:/usr/bin:/bin
+in its environment: nothing the Caller or the session sets, such as
+.B ROSTER_CONFIG
+or
+.BR PATH ,
+reaches it.
+.IP
+Allowed so far:
+.RS
+.TP
+.BR "ls " [ \-\-json "] [" \fIFILTER\fP ]
+roster's own
+.B ls
+lines, or its
+.B \(dqv\(dq: 1
+JSON document, holding only the Hosts in the Caller's Scope.
+.I FILTER
+matches as in roster; a Host outside the Scope is reported exactly as a
+Host that does not exist:
+.BI "roster: '" FILTER "' matched no Host name, group, type or product" ,
+exit 1.
+.RE
+.IP
+Anything else, including
+.BR \-c ,
+.B \-\-long
+and every other command, is refused.
+.SH CALLER IDENTITY
+sshd's
+.B ExposeAuthInfo yes
+writes the accepted key to the file named by
+.BR SSH_USER_AUTH ,
+as
+.IR "publickey TYPE\-cert\-v01@openssh.com BASE64" .
+The gate reads that certificate's key id with
+.BR "ssh\-keygen \-L" :
+.I NAME
+or
+.IR NAME / ACCOUNT ,
+each of letters, digits,
+.BR . ,
+.B _
+and
+.BR \- .
+.I NAME
+is the Caller;
+.I ACCOUNT
+(which of its keys: a login user, root) goes into the log, else
+.BR \- .
+Nothing the Caller sends can name the Caller.
+No certificate, a plain key, a key id of another shape, or a
+.I NAME
+the policy does not hold is refused.
+.SH POLICY
+.I ~/.config/roster\-server/policy.json
+of the service user, one JSON object:
+.PP
+.RS
+.nf
+{"callers": {
+  "app\-dev": {"scope": ["dev"]},
+  "ops\-box": {"scope": ["all"]}
+}}
+.fi
+.RE
+.TP
+.B callers
+Callers by name, the certificate's key id
+.IR NAME .
+.TP
+.B scope
+The groups and Host names the Caller may act on;
+.B all
+is every Host.
+.PP
+Names are letters, digits,
+.BR . ,
+.B _
+and
+.BR \- ,
+not starting with
+.BR \- .
+A key the gate does not know, anywhere in the file, is an error, so a typo
+never widens access; so is a missing or unreadable file.
+Either way the gate refuses every request (exit 1) until it is fixed.
+.SH LOG
+Each request through the gate, allowed or refused, is one line to the
+journal
+.RB ( "logger \-t roster\-server" ;
+read it with
+.BR "journalctl \-t roster\-server" ):
+.PP
+.RS
+.nf
+time=2026\-12\-15T09:30:00Z caller=app\-dev account=admin
+  cmd=["ls","\-\-json"] hosts=box\-a,box\-b exit=0 ms=41
+.fi
+.RE
+.PP
+(one line).
+.B time
+is UTC,
+.B cmd
+the command as JSON,
+.B hosts
+the Hosts it reached, and a refused request ends with
+.BR reason=\(dq...\(dq .
+A field not known yet is
+.BR \- ;
+malformed input is never logged, only
+.BR cmd=\- .
+Command output never goes into the log.
 .SH OPTIONS
 .TP
 .BR \-h ", " \-\-help
@@ -35,8 +170,21 @@ Print roster\-server's version and exit 0.
 .B 0
 Success.
 .TP
+.B 1
+Error: the policy won't load, or roster can't run.
+.TP
 .B 2
 Usage error: an unknown command or option.
+.TP
+.B 65
+.BR gate :
+malformed input.
+.TP
+.B 77
+.BR gate :
+refused.
+.PP
+An allowed gate command exits with roster's own code.
 .SH DIAGNOSTICS
 Errors are one line on stderr, prefixed
 .BR "roster\-server: " ,
@@ -48,6 +196,36 @@ with a hint on the next line.
 The hint says
 .BR "`roster\-server \-h` lists the commands and their options" ;
 exit 2.
+.PP
+The gate's refusals are one line, no hint:
+.TP
+.B refused: no Caller certificate
+.TQ
+.BI "refused: key id '" ID "' is not NAME/ACCOUNT"
+.TQ
+.BI "refused: '" NAME "' is not a Caller"
+.TQ
+.BI "refused: '" COMMAND "' is not allowed"
+.TQ
+.BI "refused: ls takes \-\-json and one FILTER, not '" ARG '
+Exit 77.
+.TP
+.BI "malformed input: " WHY
+Not one JSON list of strings, empty, or longer than 64 KiB; exit 65.
+.TP
+.BI "policy " PATH ": " ERROR
+The policy is missing, not JSON, holds an unknown key, or a name that is
+not a name; exit 1.
+.SH FILES
+.TP
+.I ~/.config/roster\-server/policy.json
+The policy.
+.TP
+.I ~/.config/roster/roster.yml
+The Server's Inventory, the only one the gate runs roster on.
 .SH SEE ALSO
 .BR roster (1),
-.BR sshd (8)
+.BR sshd (8),
+.BR sshd_config (5),
+.BR ssh\-keygen (1),
+.BR logger (1)
