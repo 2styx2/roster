@@ -248,6 +248,8 @@ fn powershell(vars: &[(&str, &str)]) -> Vec<String> {
         .collect::<String>()
         + PS_SCRIPT;
     let encoded = |code: &str| {
+        // No progress records (CLIXML on stderr) from loading modules.
+        let code = format!("$ProgressPreference = 'SilentlyContinue'\n{code}");
         let bytes: Vec<u8> = code.encode_utf16().flat_map(u16::to_le_bytes).collect();
         format!(
             "powershell -NoProfile -NonInteractive -EncodedCommand {}",

@@ -37,10 +37,15 @@ function only_user($f) {
 	$ids = @($acl.Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value })
 	$acl.AreAccessRulesProtected -and $ids.Count -eq 1 -and $ids[0] -eq $sid
 }
-# Every file under the profile dirs enroll and setup touch: path, hash, time.
-function snap {
+# Every file under the profile dirs enroll and setup touch: path and hash
+# (and time, with -t).
+function snap([switch]$t) {
 	Get-ChildItem -Force -Recurse -File "$HOME\.ssh", "$HOME\.claude", "$HOME\.local" -ErrorAction Ignore |
-		ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash) $($_.LastWriteTimeUtc.Ticks)" }
+		ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash) $(if ($t) { $_.LastWriteTimeUtc.Ticks })" }
+}
+function unchanged($was, $what) {
+	$diff = Compare-Object $was (snap -t:($was[0] -match ' \d+$'))
+	check (-not $diff) "$what $($diff | Out-String)"
 }
 # What the stand-in gate got last, as a list; no BOM.
 function got {
@@ -127,16 +132,16 @@ foreach ($f in 'id_ed25519.pub', 'id_ed25519-cert.pub', 'config', 'known_hosts')
 foreach ($f in 'roster-remote', 'roster-remote.ps1', 'roster-remote.cmd') { check (Test-Path "$HOME\.local\bin\$f") "enroll wrote $f" }
 check ([IO.File]::ReadAllText("$HOME\.ssh\config") -ceq "# roster-server: the Server's ssh alias (roster-server enroll adds and removes these two lines)`r`nInclude ~/.ssh/roster-server/config`r`nHost mine`r`n    User me`r`n") '~/.ssh/config: two marked lines on top, CRLF kept'
 check ([IO.File]::ReadAllText("$HOME\.claude\CLAUDE.md") -ceq "<!-- roster-server: roster-server enroll adds and removes these two lines -->`n@~/.claude/ROSTER-SERVER.md`n# Mine`n") 'CLAUDE.md: two marked lines on top'
-$applied = snap
+$applied = snap -t
 $null = visit $apply
-check ((Compare-Object $applied (snap)) -eq $null) 'enroll again: no file rewritten'
+unchanged $applied 'enroll again: no file rewritten'
 # The enrolled Host's own roster-remote: Windows' ssh takes the alias (~ in
 # Include and IdentityFile), the key with its ACL, and the certificate.
 $out = & "$HOME\.local\bin\roster-remote.cmd" ls --json
-check ($LASTEXITCODE -eq 0 -and $out -ceq '["ls","--json"]') "enrolled Host: roster-remote.cmd ls --json reaches the gate ($out)"
+check ($LASTEXITCODE -eq 0 -and ($out -join "`n") -ceq '["ls","--json"]') "enrolled Host: roster-remote.cmd ls --json reaches the gate ($out)"
 $null = visit ([ordered]@{ NAME = 'win-ci'; ACCOUNT = $user; STEP = 'cert'; C_cert = $apply.C_cert })
 $null = visit ([ordered]@{ NAME = 'win-ci'; ACCOUNT = $user; STEP = 'undo'; SETTINGS = 'drop' })
-check ((Compare-Object $before (snap)) -eq $null) 'enroll --undo: the profile as before'
+unchanged $before 'enroll --undo: the profile as before'
 check (-not (Test-Path ([IO.Path]::GetTempPath() + 'roster-server-enroll-ci.ps1'))) 'no temp file left'
 Remove-Item "$HOME\.ssh\config", "$HOME\.claude\CLAUDE.md"
 
@@ -157,7 +162,7 @@ Copy-Item "$D/id_ed25519.pub" "$W/pat.pub"
 $null = sign "$W/pat.pub" pat
 Add-Content $admin_keys "restrict,command=`"type $W\pat-cert.pub`" $(Get-Content "$D/pickup_ed25519.pub")"
 $out = & $rr ls --json
-check ($LASTEXITCODE -eq 0 -and $out -ceq '["ls","--json"]') "a person fetches its certificate, then the request goes ($out)"
+check ($LASTEXITCODE -eq 0 -and ($out -join "`n") -ceq '["ls","--json"]') "a person fetches its certificate, then the request goes ($out)"
 check (Test-Path "$D/id_ed25519-cert.pub") 'the certificate is in place'
 
 # --- Tricky arguments from each shell ---
@@ -213,5 +218,5 @@ check ($LASTEXITCODE -eq 75 -and (Get-Content -Raw $err).Trim() -ceq $locked) "s
 Move-Item "$W/pickup_ed25519" "$D/pickup_ed25519"
 Move-Item (sign (xpub) pat '-3h:-1h') "$D/id_ed25519-cert.pub" -Force
 $out = & $rr ls
-check ($LASTEXITCODE -eq 0 -and $out -ceq '["ls"]') 'a person with an expired certificate fetches a new one'
+check ($LASTEXITCODE -eq 0 -and ($out -join "`n") -ceq '["ls"]') 'a person with an expired certificate fetches a new one'
 Write-Host 'all Windows checks passed'

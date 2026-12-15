@@ -823,7 +823,10 @@ fn a_windows_host_gets_the_login_only_files_and_roster_remote_ps1_reaches_the_ga
     // The user's own lines, CRLF as Windows editors write them, stay.
     s.write("hosts/win-01/.ssh/config", "Host mine\r\n    User me\r\n");
     s.write("hosts/win-01/.claude/CLAUDE.md", "# Mine\n");
-    s.write("hosts/win-01/.claude/settings.json", "{\"model\": \"x\"}\n");
+    s.write(
+        "hosts/win-01/.claude/settings.json",
+        "{\n  \"model\": \"x\"\n}\n",
+    );
     let before = snapshot(&h);
 
     let out = s.server(&["enroll", "win-01", "--scope", "dev"]);
