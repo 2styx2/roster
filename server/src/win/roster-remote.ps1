@@ -105,10 +105,12 @@ if (-not $to -or [string]::CompareOrdinal([DateTime]::Now.ToString('s'), "$to") 
 $OutputEncoding = New-Object Text.UTF8Encoding $false
 $req = ConvertTo-Json -InputObject ([string[]]$a) -Compress
 $log = [IO.Path]::GetTempFileName()
-# ssh's output as UTF-8 both ways, no BOM (Windows PowerShell would read it
-# in the console's code page); put back after.
-$was = [Console]::OutputEncoding
-try { [Console]::OutputEncoding = $OutputEncoding } catch {}
+# UTF-8 without a BOM both ways while ssh runs, put back after: Windows
+# PowerShell starts a program's stdin in the console's input encoding (a
+# BOM first, on a UTF-8 console) and reads its output in the console's
+# code page.
+$was = [Console]::InputEncoding, [Console]::OutputEncoding
+try { [Console]::InputEncoding = $OutputEncoding; [Console]::OutputEncoding = $OutputEncoding } catch {}
 # sshd refused the certificate (the day's CA is gone: locked).
 function refused($code) { $code -eq 255 -and (Select-String -Quiet 'Permission denied' $log) }
 try {
@@ -125,5 +127,5 @@ try {
 	exit $code
 } finally {
 	Remove-Item -Force $log
-	try { [Console]::OutputEncoding = $was } catch {}
+	try { [Console]::InputEncoding = $was[0]; [Console]::OutputEncoding = $was[1] } catch {}
 }
