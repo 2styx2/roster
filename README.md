@@ -16,6 +16,8 @@ less bootstrap.sh && sh bootstrap.sh
 
 From a clone: `make deps` installs the dependencies, and `make install` installs roster and roster-server, the completion and both man pages into `~/.local` (or `sudo make install PREFIX=/usr/local`). If Tab doesn't complete `roster` in a new shell, `make autocomplete` installs the completion and sources it from `~/.bashrc` (once; `make uninstall` takes the line out).
 
+To share roster from one machine (a Server), `sh scripts/server-install.sh` makes the service user, installs both binaries into `/usr/local` and writes an sshd drop-in for that user only; `--undo` removes it all. See roster-server(1), INSTALL.
+
 By default `roster setup` also tells Claude about your Hosts and lets it log in to them without asking: it writes an import of ROSTER.md and allow rules (including auto mode's) into your own `~/.claude`, and on each Mesh Host into the login user's and root's. Put `claude: false` at the top of `roster.yml` to leave Claude's settings alone (and take out what roster added).
 
 Then follow the **[tutorial](docs/tutorial.md)**: install, first setup, daily use, adding Hosts from Bitwarden, and a 30-minute outline for teaching it. `roster.1` (`man ./roster.1`) is the reference for every command and flag.
