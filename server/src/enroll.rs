@@ -92,6 +92,7 @@ pub fn command(parser: &mut lexopt::Parser) -> Result<(), String> {
         sudo,
         web: old.is_some_and(|c| c.web),
         keys: Default::default(),
+        pickup: None,
     };
     let md = roster_server_md(&name, &caller, &hosts);
     let (unlocked, mut from) = (authority::until().is_some(), String::new());

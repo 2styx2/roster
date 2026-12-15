@@ -37,6 +37,10 @@ pub struct Caller {
     /// Public keys (`TYPE BASE64`) by account; `-` is a Person Caller's key.
     #[serde(default)]
     pub keys: BTreeMap<String, String>,
+    /// A Person Caller's pickup key (`TYPE BASE64`): sshd lets it run only
+    /// `roster-server pickup`, which hands out today's certificate for `-`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pickup: Option<String>,
 }
 
 /// A Host Caller (enrolled Host) or a Person Caller (allowed by key).
@@ -88,7 +92,9 @@ pub fn load() -> Result<Policy, String> {
 }
 
 /// Write the policy whole (to a temporary file, then rename), mode 0600,
-/// then sshd's AuthorizedPrincipalsFile beside it: one Caller name a line.
+/// then sshd's AuthorizedPrincipalsFile beside it (one Caller name a line)
+/// and its AuthorizedKeysFile, `pickup_keys` (each pickup key forced to
+/// `roster-server pickup`, nothing else allowed).
 pub fn save(policy: &Policy) -> Result<(), String> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
@@ -107,7 +113,13 @@ pub fn save(policy: &Policy) -> Result<(), String> {
         f.sync_all()?;
         std::fs::rename(&tmp, &path)?;
         let names: String = policy.callers.keys().map(|n| format!("{n}\n")).collect();
-        std::fs::write(path.with_file_name("principals"), names)
+        std::fs::write(path.with_file_name("principals"), names)?;
+        let exe = std::env::current_exe()?;
+        let pickup: String = (policy.callers.iter())
+            .filter_map(|(n, c)| Some((n, c.pickup.as_ref()?)))
+            .map(|(n, k)| format!("restrict,command=\"{} pickup\" {k} {n}\n", exe.display()))
+            .collect();
+        std::fs::write(path.with_file_name("pickup_keys"), pickup)
     };
     write().map_err(|e| format!("policy {}: {e}", path.display()))
 }

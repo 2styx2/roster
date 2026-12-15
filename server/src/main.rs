@@ -5,6 +5,7 @@ mod callers;
 mod enroll;
 mod gate;
 mod log;
+mod pickup;
 mod policy;
 
 use std::process::ExitCode;
@@ -17,8 +18,10 @@ commands (Admin: run as the service user):
   lock           destroy the day's CA and lock the vault
   status [--json]  locked or unlocked, until when, Callers today
   sign NAME KEY  certify KEY as Caller NAME until the vault locks
-  allow NAME --key FILE [--scope S,...] [--sudo]
-                 add or change a Caller and certify its key for today
+  allow NAME --key FILE [--pickup FILE] [--scope S,...] [--sudo]
+                 add or change a Caller and certify its key for today;
+                 --pickup: a Person Caller's pickup key, which fetches
+                 its certificate itself (roster-remote setup makes both)
   revoke NAME    block a Caller's keys at once and drop it from the policy
   revoke --all   replace the day's CA: every certificate dies, the vault
                  stays unlocked
@@ -35,6 +38,8 @@ commands (Admin: run as the service user):
                  the command as a JSON list of strings on stdin (ls, check,
                  run or web), runs roster for the Hosts in the Caller's
                  Scope, logs it
+  pickup         not an Admin command: sshd runs it for a pickup key;
+                 prints today's certificate for that Person Caller
 
 options:
   -h, --help     print this help
@@ -71,6 +76,7 @@ fn run() -> Result<(), String> {
         }
         Some(Value(cmd)) if cmd == "enroll" => enroll::command(&mut parser)?,
         Some(Value(cmd)) if cmd == "gate" => std::process::exit(gate::run().into()),
+        Some(Value(cmd)) if cmd == "pickup" => std::process::exit(pickup::run().into()),
         Some(Value(cmd)) if cmd != "version" => {
             return Err(format!("unknown command '{}'", cmd.to_string_lossy()));
         }
