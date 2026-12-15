@@ -203,6 +203,43 @@ fn every_pickup_is_logged_even_when_signing_fails() {
 }
 
 #[test]
+fn pickups_at_once_lose_no_caller_from_todays_count() {
+    let s = server("server-pickup-together", false);
+    let n = 16;
+    let mut callers = serde_json::Map::new();
+    let mut script = String::new();
+    for i in 0..n {
+        let (caller, pickup) = (key(&s, &format!("p{i}")), key(&s, &format!("p{i}-pickup")));
+        callers.insert(
+            format!("p{i}"),
+            serde_json::json!({"scope": ["dev"], "keys": {"-": plain(&caller)}, "pickup": plain(&pickup)}),
+        );
+        s.write(
+            &format!("auth-{i}"),
+            &format!("publickey {}\n", plain(&pickup)),
+        );
+        script += &format!(
+            "SSH_USER_AUTH=\"$HOME/auth-{i}\" '{}' pickup </dev/null >/dev/null &\n",
+            common::bin("roster-server").display()
+        );
+    }
+    s.write(
+        ".config/roster-server/policy.json",
+        &serde_json::json!({ "callers": callers }).to_string(),
+    );
+    let out = s.run(Path::new("/bin/sh"), &["-c", &(script + "wait")]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let status = s.server(&["status"]);
+    assert!(
+        status
+            .stdout
+            .ends_with(&format!("\n{n} Callers hold a valid certificate\n")),
+        "{}",
+        status.stdout
+    );
+}
+
+#[test]
 fn a_pickup_key_can_do_nothing_else() {
     let s = server("server-pickup-only", false);
     let (caller_pub, pickup_pub) = allow_pat(&s);

@@ -4,7 +4,8 @@
 //! destroys the CA and locks the vault; `status` reports it. "Locked" means the CA is absent or its day is over.
 //!
 //! Run dir: `ca`, `ca.pub` (the CA), `until` (the session's end, Unix
-//! seconds), `issued` (one Caller name per certificate signed today).
+//! seconds), `issued` (one Caller name per certificate signed today, and
+//! `-NAME` when NAME is revoked; only ever appended to).
 
 use crate::gate::Fail;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
@@ -200,36 +201,39 @@ pub fn revoke_all() {
     }
 }
 
-/// NAME was certified today: one line on `issued`.
-fn record(name: &str) -> std::io::Result<()> {
-    let mut issued = std::fs::read_to_string(run_dir().join("issued")).unwrap_or_default();
-    issued += &format!("{name}\n");
-    std::fs::write(run_dir().join("issued"), issued)
+/// One line onto `issued`, in one append, so writers at once lose none:
+/// NAME when it is certified, `-NAME` when it is revoked.
+fn record(line: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(run_dir().join("issued"))?;
+    f.write_all(format!("{line}\n").as_bytes())
 }
 
 /// Drop NAME from today's certified Callers.
 pub fn forget(name: &str) {
-    let path = run_dir().join("issued");
-    if let Ok(issued) = std::fs::read_to_string(&path) {
-        let kept: String = issued
-            .lines()
-            .filter(|l| *l != name)
-            .map(|l| format!("{l}\n"))
-            .collect();
-        let _ = std::fs::write(path, kept);
+    if until().is_some() {
+        let _ = record(&format!("-{name}"));
     }
 }
 
-/// The Callers certified today, each once; none while locked.
+/// The Callers certified today and not revoked since, each once; none
+/// while locked.
 pub fn issued() -> Vec<String> {
     if until().is_none() {
         return Vec::new();
     }
     let issued = std::fs::read_to_string(run_dir().join("issued")).unwrap_or_default();
-    let mut names: Vec<String> = issued.lines().map(String::from).collect();
-    names.sort_unstable();
-    names.dedup();
-    names
+    let mut names = std::collections::BTreeSet::new();
+    for line in issued.lines() {
+        match line.strip_prefix('-') {
+            Some(gone) => names.remove(gone),
+            None => names.insert(line),
+        };
+    }
+    names.into_iter().map(String::from).collect()
 }
 
 fn lock() {

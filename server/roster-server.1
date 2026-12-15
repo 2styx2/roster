@@ -1259,6 +1259,22 @@ sshd's
 for the service user: Person Callers' pickup keys, written only by
 roster\-server.
 .TP
+.I /run/user/UID/roster\-server/
+The run dir (tmpfs, mode 0700), gone at lock and at reboot:
+.B ca
+and
+.B ca.pub
+(the day's CA),
+.B until
+(the session's end, Unix seconds) and
+.B issued
+(a Caller's name for each certificate signed today,
+.BI \- NAME
+when it is revoked; only ever appended to, so writers at once lose no line,
+and
+.B status
+counts each name once).
+.TP
 .I /etc/ssh/sshd_config.d/roster\-server.conf
 The sshd drop-in; see
 .BR INSTALL .
