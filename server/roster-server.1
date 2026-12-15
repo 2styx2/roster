@@ -603,8 +603,13 @@ locked line (75) are those of
 Each shell parses the words first, as it does for any program:
 .RS
 .IP \(bu 2
-cmd and roster\-remote.cmd: "..." quotes, \e" a quote inside them; an
-argument can't hold a newline.
+cmd and roster\-remote.cmd: "..." quotes, \e" a quote inside them,
+.I %VAR%
+expands (in a batch file
+.I %%
+is a %); an argument can't hold a newline.
+From PowerShell, roster\-remote.cmd gets PowerShell's quoting for programs,
+which loses a " inside an argument in Windows PowerShell.
 .IP \(bu 2
 PowerShell running roster\-remote.ps1 itself: quote what PowerShell
 would read as something else

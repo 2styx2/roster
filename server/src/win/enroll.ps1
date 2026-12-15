@@ -6,7 +6,6 @@
 # lines, under the user's profile; the private key's ACL allows only the
 # user. A file is rewritten only when it changes; printed lines end in LF.
 $ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}
 Set-Location $HOME
 [Environment]::CurrentDirectory = $HOME
