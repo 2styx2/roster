@@ -66,11 +66,15 @@ The run dir is
 (the service user's tmpfs, mode 0700); unlock refuses a run dir that isn't
 memory-backed, so the CA never reaches a disk or a backup, and a reboot
 locks the Server.
+It prints
+.BI "roster\-server: unlocked until " TIME\fR.\fP
 .TP
 .B lock
 Destroy the day's CA, so every certificate dies at once, then lock the
 vault with
-.BR "roster vault lock" .
+.BR "roster vault lock" ,
+and print
+.BR "roster\-server: locked" .
 .TP
 .BR status " [" \-\-json ]
 Print
@@ -138,6 +142,8 @@ an OpenSSH KRL made with
 .BR "ssh\-keygen \-k" ),
 which blocks each key and every certificate for it on the next connection,
 even inside its 12 hours; then the Caller leaves the policy.
+It prints
+.BI "roster\-server: revoked " NAME ": its keys are in " KRL\fR.\fP
 A revoked key can't be allowed again.
 For an enrolled Host, revoke then removes what enroll wrote there, as
 .B enroll \-\-undo
@@ -688,6 +694,37 @@ removes it all: the Server's key from the Hosts
 .RB ( "roster setup \-\-undo \-\-no\-mesh" ,
 when there is an Inventory), the day's CA, the drop-in, the service user
 and its home, and both binaries and man pages.
+.SH INVENTORY
+The Server's Inventory is
+.I ~/.config/roster/roster.yml
+of the service user, in the same format as every Box's.
+Only an Admin changes it, as the service user, with roster itself:
+.BR "roster add" ,
+.B roster sync
+(new Hosts from the vault), then
+.B roster setup \-\-no\-mesh
+to install the Server's key on new Hosts (plain
+.B roster setup
+would build a second Mesh).
+Make that directory a clone of the Inventory's git repo and commit and push
+as a Box does.
+Callers can never write it: the gate runs only
+.BR ls ", " check ", " run " and " web .
+.PP
+Scopes are names, resolved at request time from
+.BR "roster ls \-\-json" :
+a Host added to a group in a Scope is reachable at once, and a renamed or
+removed group or Host drops out of every Scope that names it.
+If a change puts the Server itself in a Scope or a Mesh group, the gate
+refuses everything until it is taken out.
+After a change, compare
+.B roster\-server ls
+with
+.BR "roster ls" .
+Whoever may push to the Inventory's repo can put an
+.B auth: cmd:
+in it that the Server runs: keep that right to Admins.
+See the tutorial, docs/tutorial.md in the source.
 .SH OPTIONS
 .TP
 .BR \-h ", " \-\-help
@@ -759,6 +796,16 @@ Exit 75.
 .TQ
 .B log: journalctl \-t roster\-server failed
 .TQ
+.BI "unlock: can't make " DIR ": " ERROR
+.TQ
+.B unlock: can't make the day's CA; the Server stays locked
+.TQ
+.BI "sign: ssh\-keygen can't sign " KEY
+.TQ
+.BI "sign: can't record the certificate: " ERROR
+.TQ
+.BI "policy " PATH ": " ERROR
+.TQ
 .BI "enroll: '" HOST "' isn't a Host in the Inventory"
 .TQ
 .BI "enroll: '" HOST "' is on the never\-enroll list"
@@ -774,6 +821,12 @@ Exit 75.
 .BI "enroll: " HOST " didn't say where the Server's connection comes from (SSH_CONNECTION)"
 .TQ
 .BI "enroll: no sshd host key in " DIR
+.TQ
+.BI "enroll: " HOST ": no Caller key for " ACCOUNT
+.TQ
+.BI "enroll: roster: " ERROR
+.TQ
+.BI "enroll: " FILE ": " ERROR
 .TQ
 .BI "enroll: " HOST ": " ACCOUNT ": " WHY
 The last is the script failing on the Host (for root: sudo asks for a
@@ -817,6 +870,28 @@ with the hint, exit 2:
 .BI "\-\-key " FILE " isn't one public key"
 .TQ
 .BI "'" NAME "' isn't a name (letters, digits, . _ \-)"
+.TQ
+.BI "\-\-key " FILE ": " ERROR
+.TQ
+.B allow needs NAME \-\-key FILE
+.TQ
+.B allow needs \-\-key FILE
+.PP
+Other usage errors, with the hint, exit 2:
+.TP
+.B sign needs NAME KEY
+.TQ
+.B enroll needs HOST
+.TQ
+.BI "'" NAME "' isn't a Caller name (letters, digits, . _ \-)"
+.TQ
+.B revoke needs NAME or \-\-all
+.TQ
+.BI "missing argument for option '" OPTION '
+.TQ
+.BI "unexpected argument \(dq" ARG \(dq
+.TQ
+.BI "unexpected argument for option '" OPTION "': \(dq" VALUE \(dq
 .PP
 The gate's refusals are one line, no hint:
 .TP
@@ -846,12 +921,36 @@ The gate's refusals are one line, no hint:
 Exit 77.
 .TP
 .BI "malformed input: " WHY
-Not one JSON list of strings, empty, longer than 64 KiB, a control
-character where none belongs, or a quote in an ssh command; exit 65.
+Exit 65.
+.I WHY
+is
+.B send one JSON list of strings, e.g. [\(dqls\(dq]
+(not JSON, not a list of strings, or empty),
+.BR "longer than 64 KiB" ,
+.B a control character in the command
+(in the command's name),
+.B a control character where none belongs
+(anywhere but a
+.I BODY
+or
+.IR CMD ),
+.B quoted arguments need the JSON form
+(a quote or backslash in an ssh command), or the JSON parser's own error.
 .TP
 .BI "policy " PATH ": " ERROR
 The policy is missing, not JSON, holds an unknown key, or a name that is
 not a name; exit 1.
+.TP
+.BI "roster: " ERROR
+.TQ
+.B roster ls \-\-json failed
+.TQ
+.BI "roster ls \-\-json: " ERROR
+.TQ
+.BI "" PROGRAM ": " ERROR
+roster, or a helper the gate runs
+.RB ( ssh\-keygen ", " ip ),
+can't start, fails, or prints what the gate can't read; exit 1.
 .SH ENVIRONMENT
 .TP
 .B SSH_USER_AUTH
