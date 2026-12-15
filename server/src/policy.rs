@@ -18,8 +18,28 @@ pub struct Policy {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Caller {
+    #[serde(default)]
+    pub kind: Kind,
     /// Groups and Host names this Caller may act on; `all` is every Host.
     pub scope: Vec<String>,
+    /// May run commands as root on Hosts (`run --sudo`).
+    #[serde(default)]
+    pub sudo: bool,
+    /// May call web APIs (`web`).
+    #[serde(default)]
+    pub web: bool,
+    /// Public keys (`TYPE BASE64`) by account; `-` is a Person Caller's key.
+    #[serde(default)]
+    pub keys: BTreeMap<String, String>,
+}
+
+/// A Host Caller (enrolled Host) or a Person Caller (allowed by key).
+#[derive(Deserialize, Serialize, Default, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Host,
+    #[default]
+    Person,
 }
 
 impl Caller {
@@ -62,7 +82,6 @@ pub fn load() -> Result<Policy, String> {
 }
 
 /// Write the policy whole (to a temporary file, then rename), mode 0600.
-#[allow(dead_code)] // the first writers are enroll and allow
 pub fn save(policy: &Policy) -> Result<(), String> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
