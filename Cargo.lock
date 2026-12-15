@@ -72,6 +72,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "roster-server"
+version = "0.7.13"
+dependencies = [
+ "lexopt",
+]
+
+[[package]]
 name = "ryu"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
