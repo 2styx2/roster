@@ -136,6 +136,10 @@ const DOCUMENTED: &[&str] = &[
     ".B roster ls \\-\\-json failed",
     ".BI \"roster ls \\-\\-json: \" ERROR",
     ".BI \"\" PROGRAM \": \" ERROR",
+    ".B enroll needs HOST",
+    ".BI \"enroll: \" HOST \": no Caller key for \" ACCOUNT",
+    ".BI \"enroll: roster: \" ERROR",
+    ".BI \"enroll: \" FILE \": \" ERROR",
     // printed on success
     ".BI \"roster\\-server: unlocked until \" TIME",
     "\"roster\\-server: locked\"",

@@ -421,6 +421,8 @@ enroll logs in to `app-dev` with the Server's own key and sets up its login user
 
 Each line enroll adds to a shared file is marked as roster-server's. It never touches a line written by roster or the Mesh, so a roster already on the Host keeps working. Running enroll again changes only what is out of date. `roster-server enroll app-dev --undo` puts the Host back as it was.
 
+If the Server's sshd listens on a port other than 22, set `"port"` in `~/.config/roster-server/policy.json` before you enroll: the alias on each Host uses it.
+
 enroll refuses a Password Host, an unreviewed Host, the Server itself, and any Host on the never-enroll list: `never_enroll` in `~/.config/roster-server/policy.json`, for machines such as domain controllers, which may be targets but never Callers.
 
 Then, on `app-dev`, Claude (or you) runs:
