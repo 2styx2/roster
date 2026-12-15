@@ -76,6 +76,8 @@ name = "roster-server"
 version = "0.7.13"
 dependencies = [
  "lexopt",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
