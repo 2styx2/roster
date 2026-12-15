@@ -1,19 +1,28 @@
 #!/bin/sh
 # Report the source size against the line budget: non-blank, non-comment
-# lines of Rust (*.rs) and embedded shell scripts (*.sh) under DIR (default:
-# src). Tests live outside src and don't count. The budget is a guide to how
-# small roster stays, not a wall: over it, this warns and still exits 0.
+# lines of Rust (*.rs) and embedded shell scripts (*.sh). Tests live outside
+# src and don't count. With no DIR (as CI runs it, from the repo root), each
+# crate is reported against its own budget: roster's src, roster-server's
+# server/src. With a DIR, just that tree against $LINE_BUDGET. The budget is
+# a guide to how small each stays, not a wall: over it, this warns and still
+# exits 0.
 set -eu
-dir=${1:-src}
-budget=${LINE_BUDGET:-10000}
 
-rs=$(find "$dir" -type f -name '*.rs' -exec cat {} + | grep -cvE '^[[:space:]]*(//|$)' || true)
-sh=$(find "$dir" -type f -name '*.sh' -exec cat {} + | grep -cvE '^[[:space:]]*(#|$)' || true)
-total=$((${rs:-0} + ${sh:-0}))
+report() { # NAME DIR BUDGET
+	rs=$(find "$2" -type f -name '*.rs' -exec cat {} + | grep -cvE '^[[:space:]]*(//|$)' || true)
+	sh=$(find "$2" -type f -name '*.sh' -exec cat {} + | grep -cvE '^[[:space:]]*(#|$)' || true)
+	total=$((${rs:-0} + ${sh:-0}))
+	echo "line budget: $1: $total of $3 lines ($rs Rust, $sh shell)"
+	if [ "$total" -gt "$3" ]; then
+		echo "$1 is over the line budget by $(($total - $3)): look for what can go"
+		# An annotation on the run, when it's GitHub Actions.
+		[ -z "${GITHUB_ACTIONS:-}" ] || echo "::warning::$1 is over the line budget: $total of $3 lines"
+	fi
+}
 
-echo "line budget: $total of $budget lines ($rs Rust, $sh shell)"
-if [ "$total" -gt "$budget" ]; then
-	echo "over the line budget by $((total - budget)): look for what can go"
-	# An annotation on the run, when it's GitHub Actions.
-	[ -z "${GITHUB_ACTIONS:-}" ] || echo "::warning::over the line budget: $total of $budget lines"
+if [ $# -gt 0 ]; then
+	report "$1" "$1" "${LINE_BUDGET:-10000}"
+else
+	report roster src 10000
+	report roster-server server/src 3000
 fi

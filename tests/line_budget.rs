@@ -49,3 +49,26 @@ fn warns_but_does_not_fail_above_the_budget() {
     assert!(stdout.contains("4 of 3"), "{stdout}");
     assert!(stdout.contains("over the line budget"), "{stdout}");
 }
+
+/// With no arguments (as CI runs it), roster and roster-server are reported
+/// apart, each against its own budget.
+#[test]
+fn reports_roster_and_roster_server_separately() {
+    let out = Command::new("sh")
+        .arg("scripts/line-budget.sh")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .env_remove("LINE_BUDGET")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let lines: Vec<_> = stdout.lines().collect();
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    assert_eq!(lines.len(), 2, "{stdout}");
+    assert!(lines[0].starts_with("line budget: roster: "), "{stdout}");
+    assert!(lines[0].contains(" of 10000 lines"), "{stdout}");
+    assert!(
+        lines[1].starts_with("line budget: roster-server: "),
+        "{stdout}"
+    );
+    assert!(lines[1].contains(" of 3000 lines"), "{stdout}");
+}
