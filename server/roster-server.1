@@ -22,7 +22,7 @@ roster\-server \- share roster from one Server
 .B version
 .br
 .B roster\-server
-.B gate
+.BR gate " | " pickup
 .br
 .B roster\-server
 .RB [ \-h | \-\-help ]
@@ -101,7 +101,7 @@ its path is printed.
 is letters, digits,
 .BR . ", " _ " and " \- .
 .TP
-.BI "allow " NAME " \-\-key " FILE "\fR [\fP\-\-scope \fIS\fP,...\fR] [\fP\-\-sudo\fR]\fP"
+.BI "allow " NAME " \-\-key " FILE "\fR [\fP\-\-pickup \fIFILE\fP\fR] [\fP\-\-scope \fIS\fP,...\fR] [\fP\-\-sudo\fR]\fP"
 Make
 .I NAME
 a Caller, or change it, and certify the public key in
@@ -120,6 +120,11 @@ Caller must have it, and
 (every Host) is only ever what was given.
 .B \-\-sudo
 lets it run commands as root on Hosts; without it, never.
+.B \-\-pickup
+gives a Person Caller's pickup key (a key of its own, never the
+.B \-\-key
+one): it then fetches its certificate itself each day (see
+.BR "PERSON CALLERS" ).
 The policy keeps the key without its comment.
 A key in the revocation list is refused; a key the Caller held before and
 no longer holds goes into the revocation list.
@@ -406,6 +411,21 @@ Control characters are malformed input, except tab, CR and newline in a
 .I BODY
 and in
 .IR CMD .
+.TP
+.B pickup
+Run by sshd, never by hand: the forced command of every pickup key.
+It finds the Person Caller whose pickup key sshd accepted (see
+.BR "PERSON CALLERS" ),
+certifies that Caller's
+.B \-
+key for today as
+.B sign
+does, prints the certificate and writes one log line
+.RB ( cmd=[\(dqpickup\(dq] ).
+While the Server is locked, or for a key no Caller holds as its pickup
+key, it prints nothing and exits 75; with any ssh command it is refused
+(77).
+It never reads stdin.
 .SH CALLER IDENTITY
 sshd's
 .B ExposeAuthInfo yes
@@ -432,6 +452,76 @@ Nothing the Caller sends can name the Caller.
 No certificate, a plain key, a key id of another shape, or a
 .I NAME
 the policy does not hold is refused.
+.SH PERSON CALLERS
+A person's machine has no sshd to push a certificate to, so the person
+fetches it.
+Each Person Caller holds two keys: its Caller key, which the day's
+certificates are for, and a pickup key, a plain key that sshd lets run only
+.BR pickup .
+Two keys, not one, because sshd picks the forced command by the key that
+signs in: with one key, a certificate sshd stops trusting (expired, or the
+CA replaced) would let the same key in as a plain key, and a request would
+run
+.B pickup
+instead of the gate.
+A pickup key alone gets a certificate for a key its holder lacks, nothing
+while the Server is locked, and nothing after
+.B revoke
+(its line leaves
+.IR pickup_keys ,
+and the key goes into the revocation list).
+.PP
+One-time setup, on the person's machine (Linux or WSL), with
+.B roster\-remote
+installed (\fBmake install\fP puts it beside roster):
+.TP
+.BI "roster\-remote setup " NAME " " SERVER " \fR[\fP" PORT \fR]\fP
+Makes
+.I ~/.ssh/roster\-server/id_ed25519
+(the Caller key) and
+.I pickup_ed25519
+if they aren't there, pins the Server's host keys
+.RB ( ssh\-keyscan )
+in
+.I ~/.ssh/roster\-server/known_hosts
+under the alias and prints their fingerprints to check with the Admin,
+writes
+.I ~/.ssh/roster\-server/config
+with two aliases,
+.B roster\-server
+(the Caller key and its certificate) and
+.B roster\-server\-pickup
+(the pickup key), and puts two lines on top of
+.IR ~/.ssh/config :
+the mark
+.B "# roster\-server: the Server's ssh alias (roster\-remote setup added these two lines)"
+and
+.BR "Include ~/.ssh/roster\-server/config" .
+Then it prints both public keys and the
+.B allow
+line for the Admin.
+It never prints, copies or moves a private key, and touches no file of a
+local roster
+.RI ( ~/.config/roster ,
+.IR ~/.ssh/config.d/roster ,
+.IR ~/.ssh/known_hosts ).
+Running it again keeps the keys.
+It refuses an account where
+.B enroll
+made the keys.
+To undo it: remove
+.I ~/.ssh/roster\-server
+and the two lines.
+.PP
+Each later
+.B roster\-remote
+.I COMMAND
+first fetches today's certificate through
+.B roster\-server\-pickup
+when there is none or it has expired, and once more when sshd refuses the
+one it has; then it sends the command.
+While the Server is locked that fetch exits 75, and so does roster\-remote,
+without sending the command.
 .SH POLICY
 .I ~/.config/roster\-server/policy.json
 of the service user, one JSON object:
@@ -485,6 +575,14 @@ is a Person Caller's one key.
 .B revoke
 puts them in the revocation list.
 .TP
+.B pickup
+A Person Caller's pickup key
+.RI ( "TYPE BASE64" ),
+set by
+.BR "allow \-\-pickup" ;
+.B revoke
+puts it in the revocation list too.
+.TP
 .B never_enroll
 Host names
 .B enroll
@@ -505,7 +603,15 @@ Every write of the policy also writes sshd's
 beside it,
 .IR principals ,
 one Caller name a line, so sshd itself refuses a certificate for a name
-the policy no longer has.
+the policy no longer has, and
+.IR pickup_keys ,
+sshd's
+.BR AuthorizedKeysFile :
+each Caller's pickup key as
+.BI "restrict,command=\(dq" PATH " pickup\(dq " "TYPE BASE64 NAME" ,
+so the key can run
+.B pickup
+and nothing else (no pty, no forwarding).
 .PP
 Names are letters, digits,
 .BR . ,
@@ -658,12 +764,14 @@ Usage error: an unknown command or option, a missing or bad argument.
 malformed input.
 .TP
 .B 75
-The Server is locked (for the gate: or its day is over).
+The Server is locked (for the gate: or its day is over; for
+.BR pickup :
+or the key is no Caller's pickup key).
 .TP
 .B 77
-Refused: an Admin command run as another user, or a
+Refused: an Admin command run as another user, a
 .B gate
-request.
+request, or an ssh command to a pickup key.
 .PP
 An allowed gate command exits with roster's own code.
 .SH DIAGNOSTICS
@@ -734,6 +842,19 @@ with the hint, exit 2:
 .BI "\-\-key " FILE " isn't one public key"
 .TQ
 .BI "'" NAME "' isn't a name (letters, digits, . _ \-)"
+.TQ
+.BI "'" NAME "' is a Host: only a Person Caller has a pickup key"
+.TQ
+.B \-\-pickup must be a key of its own, not the \-\-key one
+.PP
+.B roster\-remote setup
+says, exit 1:
+.TP
+.BI "roster\-remote: no ssh host key from " SERVER " port " PORT
+.TQ
+.BI "roster\-remote: " DIR " is roster\-server enroll's (this account is a Host Caller's)"
+.PP
+and on a bad argument prints its usage line, exit 2.
 .PP
 The gate's refusals are one line, no hint:
 .TP
@@ -762,6 +883,14 @@ The gate's refusals are one line, no hint:
 .BI "refused: the Server is Host '" NAME "', " WHERE "; the gate runs nothing until an Admin takes it out"
 Exit 77.
 .TP
+.B refused: a pickup key only fetches the certificate
+.BR pickup ,
+given an ssh command; exit 77.
+.TP
+.B no certificate for this key
+.BR pickup ,
+for a key no Caller holds as its pickup key; exit 75.
+.TP
 .BI "malformed input: " WHY
 Not one JSON list of strings, empty, longer than 64 KiB, a control
 character where none belongs, or a quote in an ssh command; exit 65.
@@ -776,7 +905,9 @@ not a name; exit 1.
 .B SSH_ORIGINAL_COMMAND
 Set by sshd for
 .BR gate :
-the accepted certificate, and the ssh command when stdin is empty.
+the accepted certificate, and the ssh command when stdin is empty; for
+.BR pickup :
+the accepted pickup key, and an ssh command it refuses.
 .TP
 .B ROSTER_SERVER_RUN
 The run dir, instead of

@@ -114,6 +114,20 @@ const DOCUMENTED: &[&str] = &[
     ".BI \"malformed input: \" WHY",
     ".BI \"policy \" PATH \": \" ERROR",
     ".BR roster (1)",
+    // Person Callers (#75)
+    ".B pickup\nRun by sshd",
+    "\\-\\-pickup \\fIFILE\\fP",
+    ".SH PERSON CALLERS",
+    ".BI \"roster\\-remote setup \" NAME \" \" SERVER",
+    "roster\\-server\\-pickup",
+    "restrict,command=",
+    ".B pickup\nA Person Caller's pickup key",
+    ".B refused: a pickup key only fetches the certificate",
+    ".B no certificate for this key",
+    "' is a Host: only a Person Caller has a pickup key",
+    "\\-\\-pickup must be a key of its own, not the \\-\\-key one",
+    "roster\\-remote: no ssh host key from",
+    "is roster\\-server enroll's",
 ];
 
 #[test]

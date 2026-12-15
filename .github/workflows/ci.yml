@@ -28,6 +28,7 @@ jobs:
           test -f "$p/share/man/man1/roster.1"
           test -x "$p/bin/roster-server" && "$p/bin/roster-server" --version
           test -f "$p/share/man/man1/roster-server.1"
+          test -x "$p/bin/roster-remote"
           make uninstall PREFIX="$p"
           test -z "$(find "$p" -type f)"
 
