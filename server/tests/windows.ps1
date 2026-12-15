@@ -181,9 +181,10 @@ same ($tricky + $ps_more) 'PowerShell 5.1'
 $null = pwsh -NoProfile -EncodedCommand $b64
 check ($LASTEXITCODE -eq 0) 'PowerShell 7 ran it'
 same ($tricky + $ps_more) 'PowerShell 7'
-# cmd: "..." quotes, \" a quote inside them, %% a % in a batch file.
+# cmd: "..." quotes, \" a quote inside them, %% a % in a batch file (no
+# `call`: it expands %s once more).
 Set-Content "$W/t.cmd" (@'
-@call "RR" run box-a -- echo "a b" it's "say \"hi\"" "{\"k\": [1, \"v\"]}" back\slash\ "tab	x" %%PATH%% "&|<>^" $HOME * -d --json
+@"RR" run box-a -- echo "a b" it's "say \"hi\"" "{\"k\": [1, \"v\"]}" back\slash\ "tab	x" %%PATH%% "&|<>^" $HOME * -d --json
 '@ -replace 'RR', $rr)
 $null = cmd /c "$W\t.cmd"
 check ($LASTEXITCODE -eq 0) 'cmd ran it'
