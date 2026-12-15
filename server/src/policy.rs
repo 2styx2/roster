@@ -13,6 +13,9 @@ pub struct Policy {
     /// Callers by name: the name is the certificate's key id.
     #[serde(default)]
     pub callers: BTreeMap<String, Caller>,
+    /// Hosts that may be targets but never Callers.
+    #[serde(default)]
+    pub never_enroll: Vec<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -81,7 +84,8 @@ pub fn load() -> Result<Policy, String> {
     Ok(policy)
 }
 
-/// Write the policy whole (to a temporary file, then rename), mode 0600.
+/// Write the policy whole (to a temporary file, then rename), mode 0600,
+/// then sshd's AuthorizedPrincipalsFile beside it: one Caller name a line.
 pub fn save(policy: &Policy) -> Result<(), String> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
@@ -98,7 +102,9 @@ pub fn save(policy: &Policy) -> Result<(), String> {
             .open(&tmp)?;
         f.write_all(text.as_bytes())?;
         f.sync_all()?;
-        std::fs::rename(&tmp, &path)
+        std::fs::rename(&tmp, &path)?;
+        let names: String = policy.callers.keys().map(|n| format!("{n}\n")).collect();
+        std::fs::write(path.with_file_name("principals"), names)
     };
     write().map_err(|e| format!("policy {}: {e}", path.display()))
 }

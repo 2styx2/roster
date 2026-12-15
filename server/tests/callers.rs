@@ -82,6 +82,10 @@ fn keygen(args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
+fn read(s: &Sandbox, file: &str) -> String {
+    std::fs::read_to_string(s.home.join(file)).unwrap_or_default()
+}
+
 fn policy(s: &Sandbox) -> serde_json::Value {
     let text = std::fs::read_to_string(s.home.join(".config/roster-server/policy.json"))
         .unwrap_or_else(|_| "{}".into());
@@ -236,6 +240,23 @@ fn revoke_blocks_a_callers_keys_at_once_and_drops_it() {
     assert!(q.contains("pat2.pub (pat@laptop): ok\n"), "{q}");
     assert!(q.contains("box-a2.pub (pat@laptop): ok\n"), "{q}");
     let _ = std::fs::remove_dir_all(&run);
+}
+
+#[test]
+fn sshds_principals_file_is_the_policys_caller_names() {
+    let (s, _run) = sandbox("server-callers-principals");
+    let principals = || read(&s, ".config/roster-server/principals");
+    let k = key(&s, "pat");
+    assert_eq!(
+        s.server(&["allow", "pat", "--key", &k, "--scope", "dev"])
+            .code,
+        0
+    );
+    let k2 = key(&s, "box-a");
+    assert_eq!(s.server(&["allow", "box-a", "--key", &k2]).code, 0);
+    assert_eq!(principals(), "box-a\npat\n");
+    assert_eq!(s.server(&["revoke", "pat"]).code, 0);
+    assert_eq!(principals(), "box-a\n");
 }
 
 #[test]
