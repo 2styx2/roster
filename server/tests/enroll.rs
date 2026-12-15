@@ -162,6 +162,7 @@ fn names(snap: &[(PathBuf, String)], under: &str) -> Vec<String> {
 fn keygen(args: &[&str]) -> String {
     let out = Command::new("/usr/bin/ssh-keygen")
         .args(args)
+        .env("TZ", "UTC")
         .output()
         .unwrap();
     String::from_utf8_lossy(&out.stdout).into_owned()
@@ -535,7 +536,11 @@ fn roster_remote_round_trips_tricky_arguments_through_the_gate() {
         .collect();
     assert_eq!(listed, ["app-dev", "box-b"]);
     // No ssh command: the JSON list goes on stdin, to the alias.
-    assert_eq!(read(h.join("caller-ssh.args")).trim(), "-T roster-server");
+    assert!(
+        read(h.join("caller-ssh.args"))
+            .trim()
+            .ends_with(" -T roster-server")
+    );
 
     let tricky = [
         "run",
@@ -580,4 +585,222 @@ fn roster_remote_round_trips_tricky_arguments_through_the_gate() {
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert!(out.stdout.starts_with("app-dev"), "{}", out.stdout);
     assert!(out.stdout.contains("box-b"), "{}", out.stdout);
+}
+
+/// What `ssh-keygen -L` says of the certificate in an account's HOME.
+fn cert_of(home: &Path) -> String {
+    let c = home.join(".ssh/roster-server/id_ed25519-cert.pub");
+    keygen(&["-L", "-f", c.to_str().unwrap()])
+}
+
+#[test]
+fn unlock_pushes_a_certificate_to_every_host_caller_and_lists_the_ones_not_reached() {
+    let s = server("server-push-unlock");
+    let (a, b) = (host(&s, "app-dev"), host(&s, "box-b"));
+    for name in ["app-dev", "box-b"] {
+        assert_eq!(s.server(&["enroll", name]).code, 0);
+    }
+    let before = snapshot(&a);
+    std::fs::write(b.join("down"), "").unwrap();
+    let out = s.server(&["unlock"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let until = s.server(&["status", "--json"]).stdout;
+    let until: serde_json::Value = serde_json::from_str(&until).unwrap();
+    let until = until["until"].as_str().unwrap().trim_end_matches('Z');
+    assert!(
+        out.stdout
+            .contains(&format!("pushed app-dev: certificates until {until}Z\n")),
+        "{}",
+        out.stdout
+    );
+    assert!(
+        out.stderr.contains("roster-server: push: box-b: "),
+        "{}",
+        out.stderr
+    );
+    for (home, account) in [(a.clone(), "admin"), (a.join(".fakeroot"), "root")] {
+        let cert = cert_of(&home);
+        assert!(
+            cert.contains(&format!("Key ID: \"app-dev/{account}\"")),
+            "{cert}"
+        );
+        assert!(cert.contains(&format!(" to {until}\n")), "{cert}");
+    }
+    // Only the certificates came: nothing else on the Host changed.
+    let changed: Vec<_> = snapshot(&a)
+        .into_iter()
+        .filter(|f| !before.contains(f))
+        .map(|f| f.0.display().to_string())
+        .collect();
+    assert_eq!(
+        changed,
+        [
+            ".fakeroot/.ssh/roster-server/id_ed25519-cert.pub",
+            ".ssh/roster-server/id_ed25519-cert.pub"
+        ]
+    );
+    assert!(!read(s.home.join("ssh.log")).contains("PRIVATE"));
+    assert!(!b.join(".ssh/roster-server/id_ed25519-cert.pub").exists());
+
+    // Later in the day, one Host; a Host not enrolled is refused.
+    std::fs::remove_file(b.join("down")).unwrap();
+    let out = s.server(&["push", "box-b"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(
+        out.stdout,
+        format!("pushed box-b: certificates until {until}Z\n")
+    );
+    assert!(cert_of(&b).contains("Key ID: \"box-b/ops\""));
+    let out = s.server(&["push", "ops-01"]);
+    assert_eq!(out.code, 1);
+    assert_eq!(
+        out.stderr,
+        "roster-server: push: 'ops-01' isn't an enrolled Host\n"
+    );
+    std::fs::write(b.join("down"), "").unwrap();
+    assert_eq!(s.server(&["push", "box-b"]).code, 1);
+    assert_eq!(s.server(&["lock"]).code, 0);
+    assert_eq!(s.server(&["push", "box-b"]).code, 75);
+}
+
+#[test]
+fn revoke_removes_a_hosts_enroll_files_or_queues_that_until_the_next_push_or_unlock() {
+    let s = unlocked("server-push-cleanup");
+    let (a, b) = (host(&s, "app-dev"), host(&s, "box-b"));
+    host(&s, "ops-01");
+    let (was_a, was_b) = (snapshot(&a), snapshot(&b));
+    for name in ["app-dev", "box-b", "ops-01"] {
+        assert_eq!(s.server(&["enroll", name]).code, 0);
+    }
+    let out = s.server(&["revoke", "app-dev"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(
+        out.stdout
+            .ends_with("roster-server: app-dev: enroll's files are gone from it\n")
+    );
+    same(&snapshot(&a), &was_a);
+
+    let queued = |s: &Sandbox| {
+        let doc: serde_json::Value =
+            serde_json::from_str(&s.server(&["ls", "--json"]).stdout).unwrap();
+        doc["cleanup"].clone()
+    };
+    std::fs::write(b.join("down"), "").unwrap();
+    let out = s.server(&["revoke", "box-b"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(
+        out.stderr
+            .starts_with("roster-server: cleanup: box-b: ops: "),
+        "{}",
+        out.stderr
+    );
+    assert!(
+        out.stderr
+            .ends_with("; queued for the next push or unlock\n"),
+        "{}",
+        out.stderr
+    );
+    assert!(
+        s.server(&["ls"])
+            .stdout
+            .ends_with("cleanup queued: box-b\n")
+    );
+    assert_eq!(queued(&s), serde_json::json!(["box-b"]));
+    // Still down: ops-01's push is done, box-b stays queued.
+    assert_eq!(s.server(&["push", "ops-01"]).code, 0);
+    assert_eq!(queued(&s), serde_json::json!(["box-b"]));
+    std::fs::remove_file(b.join("down")).unwrap();
+    let out = s.server(&["push", "ops-01"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(
+        out.stdout.contains("box-b: enroll's files are gone"),
+        "{}",
+        out.stdout
+    );
+    same(&snapshot(&b), &was_b);
+    assert_eq!(queued(&s), serde_json::json!([]));
+    assert!(!s.server(&["ls"]).stdout.contains("cleanup"));
+
+    // Queued again, then done at unlock; enrolling again drops the cleanup.
+    assert_eq!(s.server(&["enroll", "box-b"]).code, 0);
+    std::fs::write(b.join("down"), "").unwrap();
+    assert_eq!(s.server(&["revoke", "box-b"]).code, 0);
+    std::fs::remove_file(b.join("down")).unwrap();
+    assert_eq!(s.server(&["lock"]).code, 0);
+    let out = s.server(&["unlock"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(
+        out.stdout.contains("box-b: enroll's files are gone"),
+        "{}",
+        out.stdout
+    );
+    same(&snapshot(&b), &was_b);
+    assert_eq!(queued(&s), serde_json::json!([]));
+    std::fs::write(b.join("down"), "").unwrap();
+    assert_eq!(s.server(&["enroll", "box-b", "--undo"]).code, 0);
+    assert_eq!(queued(&s), serde_json::json!(["box-b"]));
+    std::fs::remove_file(b.join("down")).unwrap();
+    assert_eq!(s.server(&["enroll", "box-b"]).code, 0);
+    assert_eq!(queued(&s), serde_json::json!([]));
+}
+
+#[test]
+fn roster_remote_says_locked_in_one_line_with_75_when_locked_or_expired() {
+    let s = unlocked("server-push-remote-locked");
+    let h = host(&s, "app-dev");
+    assert_eq!(s.server(&["enroll", "app-dev"]).code, 0);
+    let path = caller_ssh(&s, &h);
+    let remote = h.join(".local/bin/roster-remote");
+    let line = "roster-remote: the Server is locked or this machine's certificate has expired: an Admin runs `roster-server unlock`\n";
+    assert_eq!(on_host(&h, &path, &remote, &["ls"]).code, 0);
+
+    // Locked: the gate says so itself.
+    assert_eq!(s.server(&["lock"]).code, 0);
+    let out = on_host(&h, &path, &remote, &["ls"]);
+    assert_eq!(out.code, 75);
+    assert_eq!(out.stdout, "");
+    assert_eq!(out.stderr.lines().count(), 1, "{}", out.stderr);
+    assert!(out.stderr.contains("locked"), "{}", out.stderr);
+
+    // Locked at sshd: the day's CA is gone, so sshd refuses the certificate.
+    let denied = h.join("denied-bin/ssh");
+    std::fs::create_dir_all(denied.parent().unwrap()).unwrap();
+    std::fs::write(
+        &denied,
+        "#!/bin/sh\ncat >/dev/null\n[ \"$1\" = -E ] && echo 'admin@10.0.0.2: Permission denied (publickey).' >>\"$2\"\nexit 255\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&denied, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let denied_path = format!("{}:/usr/bin:/bin", denied.parent().unwrap().display());
+    let out = on_host(&h, &denied_path, &remote, &["ls"]);
+    assert_eq!((out.code, out.stderr.as_str()), (75, line));
+
+    // Expired: said before connecting at all.
+    let cert = h.join(".ssh/roster-server/id_ed25519-cert.pub");
+    let ca = s.home.join("old-ca");
+    keygen(&["-q", "-t", "ed25519", "-N", "", "-f", ca.to_str().unwrap()]);
+    let key = h.join(".ssh/roster-server/id_ed25519.pub");
+    std::fs::remove_file(&cert).unwrap();
+    keygen(&[
+        "-q",
+        "-s",
+        ca.to_str().unwrap(),
+        "-I",
+        "app-dev/admin",
+        "-n",
+        "app-dev",
+        "-V",
+        "-3h:-1h",
+        key.to_str().unwrap(),
+    ]);
+    assert!(cert.is_file());
+    let _ = std::fs::remove_file(h.join("caller-ssh.args"));
+    let out = on_host(&h, &path, &remote, &["ls"]);
+    assert_eq!((out.code, out.stderr.as_str()), (75, line));
+    assert!(!h.join("caller-ssh.args").exists(), "no connection");
+    // No certificate at all (enrolled while locked): the same.
+    std::fs::remove_file(&cert).unwrap();
+    let out = on_host(&h, &path, &remote, &["ls"]);
+    assert_eq!((out.code, out.stderr.as_str()), (75, line));
 }

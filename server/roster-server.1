@@ -18,6 +18,9 @@ roster\-server \- share roster from one Server
 .RB [ \-\-sudo ]
 .RB [ \-\-undo ]
 .br
+.B roster\-server push
+.I HOST
+.br
 .B roster\-server
 .B version
 .br
@@ -38,7 +41,7 @@ It talks to roster only by running it.
 roster and roster\-server are built from the same workspace and released
 from the same tag, so they print the same version.
 .SH COMMANDS
-.BR unlock ", " lock ", " status ", " sign ", " allow ", " revoke ", " enroll ", " ls " and " log
+.BR unlock ", " lock ", " status ", " sign ", " allow ", " revoke ", " enroll ", " push ", " ls " and " log
 are Admin commands: they run only as the service user,
 .BR roster\-server ,
 for example
@@ -54,6 +57,10 @@ and make a fresh certificate authority, the day's CA, in the run dir.
 The vault session lasts 12 hours from the moment unlock starts, and every
 certificate signed today ends then.
 An earlier CA is destroyed first, so its certificates die.
+Then it does what
+.B push
+does for every enrolled Host: the queued cleanups, then a certificate for
+each account; a Host it can't reach is listed and the rest go on (exit 0).
 The run dir is
 .I /run/user/UID/roster\-server
 (the service user's tmpfs, mode 0700); unlock refuses a run dir that isn't
@@ -132,6 +139,18 @@ an OpenSSH KRL made with
 which blocks each key and every certificate for it on the next connection,
 even inside its 12 hours; then the Caller leaves the policy.
 A revoked key can't be allowed again.
+For an enrolled Host, revoke then removes what enroll wrote there, as
+.B enroll \-\-undo
+does; when the Host can't be reached, that cleanup is queued in the
+policy
+.RB ( cleanup ,
+shown by
+.BR ls )
+and every
+.B push
+and
+.B unlock
+tries it again (exit 0 either way: the keys are blocked already).
 .TP
 .B revoke \-\-all
 Destroy the day's CA, so every certificate dies at once, and make a new one
@@ -139,7 +158,6 @@ good until the same vault session ends.
 The vault stays unlocked, so certificates are reissued (\fBallow\fP,
 \fBsign\fP) without the master password.
 While the Server is locked there is nothing to destroy and it stays locked.
-.TP
 .TP
 .BI "enroll " HOST "\fR [\fP\-\-scope \fIS\fP,...\fR] [\fP\-\-sudo\fR]\fP"
 Make the Linux Host
@@ -246,6 +264,30 @@ policy, as
 does; then, for the login and root, the two marked lines, the rules and
 roster\-server's own files are removed, and the directories enroll made if
 they are empty, so the Host is as it was before enroll.
+A Host that can't be reached is queued for cleanup, as with
+.BR revoke .
+.TP
+.BI "push " HOST
+Give the enrolled Host
+.I HOST
+today's certificate for each account (its login and root), signed for the
+public keys the policy keeps and written to
+.I ~/.ssh/roster\-server/id_ed25519\-cert.pub
+there, as
+.B unlock
+does for every enrolled Host: for a Host that was down at unlock, or after
+.BR "revoke \-\-all" .
+Nothing else on the Host changes; no private key or secret is sent, and
+none comes back.
+The queued cleanups run first (a
+.I HOST
+in the queue is cleaned up, not refused).
+Prints
+.BI "pushed " HOST ": certificates until " TIME\fR.\fP
+Exit 1 if
+.I HOST
+isn't an enrolled Host or wasn't done, 75 while the Server is locked.
+.TP
 .BR ls " [" \-\-json ]
 List the Callers, one per line:
 .IR "NAME KIND SCOPE FLAGS CERTIFICATE" ,
@@ -271,7 +313,12 @@ for a Caller certified today, else
 prints
 .BR "{\(dqv\(dq:1,\(dqcallers\(dq:[{\(dqname\(dq,\(dqkind\(dq,\(dqscope\(dq,\(dqsudo\(dq,\(dqweb\(dq,\(dqcertificate\(dq}]}" ,
 the certificate being its end or
-.BR null .
+.BR null ,
+and
+.B \(dqcleanup\(dq
+the Hosts queued for cleanup.
+A queue that isn't empty adds a last text line,
+.BI "cleanup queued: " HOST\fR,...\fP
 .TP
 .BR log " [" \fINAME\fP ]
 Print the gate's log (see
@@ -492,6 +539,14 @@ refuses: targets, never Callers (domain controllers, say).
 .TP
 .B port
 The port of the Server's sshd that enrolled Hosts connect to; default 22.
+.TP
+.B cleanup
+Revoked Hosts whose enroll files are still to be removed; written by
+.BR revoke ,
+emptied by
+.B push
+and
+.BR unlock .
 .PP
 And at the top level, beside
 .BR callers :
@@ -724,6 +779,34 @@ Exit 75.
 The last is the script failing on the Host (for root: sudo asks for a
 password there); rerunning finishes it.
 Exit 1.
+.TP
+.BI "push: '" HOST "' isn't an enrolled Host"
+Exit 1.
+.TP
+.BI "push: " HOST ": " ACCOUNT ": " WHY
+The Host was not reached, or has no Caller key
+.RB ( "no Caller key here: enroll it again" );
+the others go on.
+.TP
+.BI "cleanup: " HOST ": " WHY "; queued for the next push or unlock"
+From
+.BR revoke ,
+.BR "enroll \-\-undo" ,
+.B push
+or
+.BR unlock ;
+the queue keeps it.
+.PP
+Lines of their own on stdout:
+.BI "pushed " HOST ": certificates until " TIME
+and
+.BI "" HOST ": enroll's files are gone from it" .
+.PP
+.B roster\-remote
+on a Host prints one line and exits 75 when there is no certificate, its
+end has passed (checked before connecting), or the Server's sshd refuses it
+(the day's CA is gone):
+.B roster\-remote: the Server is locked or this machine's certificate has expired: an Admin runs `roster\-server unlock`
 .PP
 Usage errors of
 .BR allow ,

@@ -6,6 +6,7 @@ mod enroll;
 mod gate;
 mod log;
 mod policy;
+mod push;
 
 use std::process::ExitCode;
 
@@ -19,7 +20,8 @@ commands (Admin: run as the service user):
   sign NAME KEY  certify KEY as Caller NAME until the vault locks
   allow NAME --key FILE [--scope S,...] [--sudo]
                  add or change a Caller and certify its key for today
-  revoke NAME    block a Caller's keys at once and drop it from the policy
+  revoke NAME    block a Caller's keys at once and drop it from the policy;
+                 an enrolled Host's files go (queued if it's unreachable)
   revoke --all   replace the day's CA: every certificate dies, the vault
                  stays unlocked
   enroll HOST [--scope S,...] [--sudo]
@@ -28,6 +30,8 @@ commands (Admin: run as the service user):
                  roster-remote, ROSTER-SERVER.md and Claude's rules
   enroll HOST --undo
                  revoke it and remove only what enroll wrote there
+  push HOST      give an enrolled Host today's certificates (unlock pushes
+                 to every one), and run the queued cleanups
   ls [--json]    Callers: kind, Scope, flags, certificate
   log [NAME]     the gate's log, only NAME's requests when given
   version        print roster-server's version (also -V, --version)
@@ -70,6 +74,7 @@ fn run() -> Result<(), String> {
             callers::command(&cmd.to_string_lossy(), &mut parser)?
         }
         Some(Value(cmd)) if cmd == "enroll" => enroll::command(&mut parser)?,
+        Some(Value(cmd)) if cmd == "push" => push::command(&mut parser)?,
         Some(Value(cmd)) if cmd == "gate" => std::process::exit(gate::run().into()),
         Some(Value(cmd)) if cmd != "version" => {
             return Err(format!("unknown command '{}'", cmd.to_string_lossy()));
