@@ -440,14 +440,20 @@ The `--sudo` and web grants are off for every Caller until you give them. `--sud
 
 ### A Person Caller
 
-1. The person runs the client's one-time setup on their own machine (Linux, WSL or Windows). It makes their keys and prints a public key; they send you that public key.
-2. You allow it, with a Scope:
+1. The person installs roster from a checkout (`make install` puts `roster-remote` beside it) and runs the one-time setup on their own machine (Linux or WSL; Windows comes later), with the Server's address:
 
    ```sh
-   roster-server allow pat --key pat.pub --scope dev
+   roster-remote setup pat 10.0.0.2
    ```
 
-3. On first use each day, their `roster-remote` fetches today's certificate with that key, which works only while the Server is unlocked. On Windows, `roster-remote` runs from PowerShell, cmd and Git Bash.
+   It makes two keys in `~/.ssh/roster-server` (a Caller key and a pickup key), pins the Server's host key and prints its fingerprint (check it with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the Server), adds the `roster-server` alias, and prints both public keys. It never prints a private key and leaves a local roster's files alone. They send you the two public keys.
+2. You allow them, with a Scope:
+
+   ```sh
+   roster-server allow pat --key pat.pub --pickup pat-pickup.pub --scope dev
+   ```
+
+3. On first use each day, their `roster-remote` fetches today's certificate with the pickup key, which works only while the Server is unlocked and gives nothing after `revoke`; then it runs the command. The pickup key can do nothing else.
 
 ### Revoke and lock
 

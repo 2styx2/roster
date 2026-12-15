@@ -392,3 +392,89 @@ fn forwarding_x11_agent_pty_and_sftp_are_refused() {
     let journal = std::fs::read_to_string(srv.s.home.join("journal")).unwrap();
     assert!(journal.contains("is not allowed"), "{journal}");
 }
+
+/// `roster-remote ARGS` on a person's machine C, against the real sshd.
+fn remote(c: &Sandbox, args: &[&str]) -> Out {
+    let script = common::root().join("server/src/sh/roster-remote.sh");
+    let mut sh_args = vec![script.to_str().unwrap()];
+    sh_args.extend(args);
+    c.run(Path::new("/bin/sh"), &sh_args)
+}
+
+#[test]
+#[ignore = "needs sshd: ROSTER_SSHD_E2E=1 cargo test --test sshd -- --ignored"]
+fn a_person_caller_picks_up_its_certificate_only_while_unlocked() {
+    let srv = server!("server-sshd-pickup");
+    // The person's machine: real ssh, ssh-keyscan and ssh-keygen. ssh reads
+    // ~ from passwd, not HOME, so it gets the alias file with -F; sshd here
+    // lets in only the user running the test, not `roster-server`.
+    let mut c = Sandbox::new("server-sshd-pickup-client");
+    let d = c.home.join(".ssh/roster-server");
+    c.write(
+        "bin/ssh",
+        &format!(
+            "#!/bin/sh\nPATH=/usr/bin:/bin:/usr/sbin exec ssh -F '{}/config' \"$@\"\n",
+            d.display()
+        ),
+    );
+    let bin = c.home.join("bin");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(bin.join("ssh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    c.set_env(
+        "PATH",
+        &format!("{}:/usr/bin:/bin:/usr/sbin", bin.display()),
+    );
+    let port = srv.port.to_string();
+    let out = remote(&c, &["setup", "pat", "127.0.0.1", &port]);
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    let config = std::fs::read_to_string(d.join("config")).unwrap();
+    std::fs::write(
+        d.join("config"),
+        config.replace("User roster-server", &format!("User {}", me())),
+    )
+    .unwrap();
+    for (from, to) in [
+        ("id_ed25519.pub", "pat.pub"),
+        ("pickup_ed25519.pub", "pp.pub"),
+    ] {
+        std::fs::copy(d.join(from), srv.s.home.join(to)).unwrap();
+    }
+    let out = srv.s.server(&[
+        "allow", "pat", "--key", "pat.pub", "--pickup", "pp.pub", "--scope", "dev",
+    ]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let _ = std::fs::remove_file(srv.s.home.join("pat-cert.pub"));
+
+    // Unlocked: the certificate is fetched, then the request runs.
+    let out = remote(&c, &["ls"]);
+    assert_eq!(out.code, 0, "{}\n{}", out.stderr, srv.log());
+    assert!(out.stdout.contains("box-a"), "{}", out.stdout);
+    assert!(d.join("id_ed25519-cert.pub").exists());
+    // The pickup key runs pickup and nothing else.
+    let ssh = bin.join("ssh");
+    let pickup = |extra: &[&str]| {
+        let mut args = vec!["-T", "roster-server-pickup"];
+        args.extend(extra);
+        c.run(&ssh, &args)
+    };
+    let out = pickup(&["ls"]);
+    assert_eq!(out.code, 77, "{}", out.stderr);
+    assert!(out.stdout.is_empty());
+    let out = c.run(&ssh, &["-W", "127.0.0.1:22", "roster-server-pickup"]);
+    assert_eq!(out.code, 255, "{}", out.stderr);
+
+    // Locked: the certificate sshd no longer trusts, then pickup, says 75.
+    assert_eq!(srv.s.server(&["lock"]).code, 0);
+    let out = remote(&c, &["ls"]);
+    assert_eq!(out.code, 75, "{}\n{}", out.stderr, srv.log());
+    assert!(out.stdout.is_empty());
+    assert_eq!(pickup(&[]).code, 75);
+    // Unlocked again: a new CA, so a new certificate is fetched.
+    assert_eq!(srv.s.server(&["unlock"]).code, 0);
+    assert_eq!(remote(&c, &["ls"]).code, 0, "{}", srv.log());
+
+    // Revoked: sshd refuses both keys.
+    assert_eq!(srv.s.server(&["revoke", "pat"]).code, 0);
+    assert_eq!(remote(&c, &["ls"]).code, 255);
+    assert_eq!(pickup(&[]).code, 255);
+}

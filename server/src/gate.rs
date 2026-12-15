@@ -49,9 +49,9 @@ pub fn home() -> PathBuf {
     std::env::var_os("HOME").unwrap_or_default().into()
 }
 
-type Fail = (u8, String);
+pub type Fail = (u8, String);
 
-fn refuse(msg: impl std::fmt::Display) -> Fail {
+pub fn refuse(msg: impl std::fmt::Display) -> Fail {
     (REFUSED, format!("refused: {msg}"))
 }
 
@@ -273,22 +273,25 @@ fn act(r: &Request, hosts: &[&str], entry: &mut Entry) -> Result<u8, Fail> {
     Ok(status.code().unwrap_or(1) as u8)
 }
 
+/// The one public key sshd accepted, from the file SSH_USER_AUTH names
+/// (ExposeAuthInfo): `(TYPE, BASE64)`.
+pub fn offered() -> Option<(String, String)> {
+    let info = std::fs::read_to_string(std::env::var_os("SSH_USER_AUTH")?).ok()?;
+    let keys: Vec<_> = info
+        .lines()
+        .filter(|l| l.starts_with("publickey "))
+        .collect();
+    let [key] = keys[..] else { return None };
+    let mut words = key.split(' ').skip(1);
+    Some((words.next()?.into(), words.next()?.into()))
+}
+
 /// The Caller's name and account from the certificate's key id,
 /// `NAME[/ACCOUNT]`, which sshd exposes in the file SSH_USER_AUTH names as
 /// `publickey TYPE-cert-v01@openssh.com BASE64`. ssh-keygen reads it.
 fn identity() -> Result<(String, String), Fail> {
     let none = || refuse("no Caller certificate");
-    let file = std::env::var_os("SSH_USER_AUTH").ok_or_else(none)?;
-    let info = std::fs::read_to_string(file).map_err(|_| none())?;
-    let keys: Vec<_> = info
-        .lines()
-        .filter(|l| l.starts_with("publickey "))
-        .collect();
-    let [key] = keys[..] else { return Err(none()) };
-    let mut words = key.split(' ').skip(1);
-    let (Some(kind), Some(blob)) = (words.next(), words.next()) else {
-        return Err(none());
-    };
+    let (kind, blob) = offered().ok_or_else(none)?;
     if !kind.ends_with("-cert-v01@openssh.com") {
         return Err(none());
     }

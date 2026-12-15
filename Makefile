@@ -1,4 +1,5 @@
-# roster: build from source and install the binaries (roster and roster-server),
+# roster: build from source and install the binaries (roster and roster-server,
+# and roster-remote, the client a Person Caller runs),
 # roster's bash completion and both man pages.
 #
 #   make install                          # into ~/.local (no sudo)
@@ -19,6 +20,7 @@ all:
 install: all
 	install -Dm755 target/release/roster $(BINDIR)/roster
 	install -Dm755 target/release/roster-server $(BINDIR)/roster-server
+	install -Dm755 server/src/sh/roster-remote.sh $(BINDIR)/roster-remote
 	install -Dm644 contrib/roster.bash $(COMPDIR)/roster
 	install -Dm644 roster.1 $(MANDIR)/roster.1
 	install -Dm644 server/roster-server.1 $(MANDIR)/roster-server.1
@@ -37,7 +39,7 @@ autocomplete:
 	fi
 
 uninstall:
-	rm -f $(BINDIR)/roster $(BINDIR)/roster-server $(COMPDIR)/roster \
+	rm -f $(BINDIR)/roster $(BINDIR)/roster-server $(BINDIR)/roster-remote $(COMPDIR)/roster \
 		$(MANDIR)/roster.1 $(MANDIR)/roster-server.1
 	@if [ -f $(BASHRC) ] && grep -qxF '$(SOURCE)' $(BASHRC); then \
 		grep -vxF '$(SOURCE)' $(BASHRC) >$(BASHRC).roster-tmp; \

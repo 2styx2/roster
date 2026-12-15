@@ -20,12 +20,15 @@ pub fn krl() -> PathBuf {
 pub fn command(cmd: &str, parser: &mut lexopt::Parser) -> Result<(), String> {
     use lexopt::prelude::*;
     authority::admin_only(cmd);
-    let (mut name, mut key, mut scope) = (None::<String>, None, Vec::new());
+    let (mut name, mut key, mut pickup, mut scope) = (None::<String>, None, None, Vec::new());
     let (mut sudo, mut json, mut all) = (false, false, false);
     while let Some(arg) = parser.next().map_err(|e| e.to_string())? {
         match arg {
             Long("key") if cmd == "allow" => {
                 key = Some(PathBuf::from(parser.value().map_err(|e| e.to_string())?))
+            }
+            Long("pickup") if cmd == "allow" => {
+                pickup = Some(PathBuf::from(parser.value().map_err(|e| e.to_string())?))
             }
             Long("scope") if cmd == "allow" => {
                 let v = parser
@@ -50,7 +53,7 @@ pub fn command(cmd: &str, parser: &mut lexopt::Parser) -> Result<(), String> {
     match (cmd, name) {
         ("allow", Some(name)) => {
             let key = key.ok_or("allow needs --key FILE")?;
-            allow(&name, &key, scope, sudo)?
+            allow(&name, &key, pickup.as_deref(), scope, sudo)?
         }
         ("allow", None) => return Err("allow needs NAME --key FILE".into()),
         ("revoke", _) if all => authority::revoke_all(),
@@ -136,17 +139,12 @@ pub fn revoke_keys(keys: &[&String]) {
     }
 }
 
-fn allow(name: &str, file: &Path, mut scope: Vec<String>, sudo: bool) -> Result<(), String> {
-    let text =
-        std::fs::read_to_string(file).map_err(|e| format!("--key {}: {e}", file.display()))?;
-    let key = text
-        .split_whitespace()
-        .take(2)
-        .collect::<Vec<_>>()
-        .join(" ");
+/// The public key in FILE as `TYPE BASE64`, refused if it's revoked.
+fn read_key(file: &Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
     let fingerprint = Command::new("ssh-keygen").arg("-lf").arg(file).output();
     if !fingerprint.is_ok_and(|o| o.status.success()) || text.lines().count() != 1 {
-        return Err(format!("--key {} isn't one public key", file.display()));
+        return Err(format!("{} isn't one public key", file.display()));
     }
     if revoked(file) {
         fail(
@@ -156,6 +154,28 @@ fn allow(name: &str, file: &Path, mut scope: Vec<String>, sudo: bool) -> Result<
                 file.display()
             ),
         );
+    }
+    Ok(text
+        .split_whitespace()
+        .take(2)
+        .collect::<Vec<_>>()
+        .join(" "))
+}
+
+fn allow(
+    name: &str,
+    file: &Path,
+    pickup: Option<&Path>,
+    mut scope: Vec<String>,
+    sudo: bool,
+) -> Result<(), String> {
+    let key = read_key(file).map_err(|e| format!("--key {e}"))?;
+    let pickup = pickup
+        .map(read_key)
+        .transpose()
+        .map_err(|e| format!("--pickup {e}"))?;
+    if pickup.as_ref() == Some(&key) {
+        return Err("--pickup must be a key of its own, not the --key one".into());
     }
     let kind = match host_group(name) {
         Some(group) => {
@@ -169,6 +189,11 @@ fn allow(name: &str, file: &Path, mut scope: Vec<String>, sudo: bool) -> Result<
     if scope.is_empty() {
         return Err(format!("'{name}' is a Person Caller: give --scope GROUPS"));
     }
+    if kind == Kind::Host && pickup.is_some() {
+        return Err(format!(
+            "'{name}' is a Host: only a Person Caller has a pickup key"
+        ));
+    }
     let mut policy = load();
     let keys = [("-".to_string(), key)].into();
     let caller = Caller {
@@ -177,13 +202,13 @@ fn allow(name: &str, file: &Path, mut scope: Vec<String>, sudo: bool) -> Result<
         sudo,
         web: false,
         keys,
+        pickup,
     };
     // Keys the Caller had before and no longer has are blocked now.
     if let Some(old) = policy.callers.get(name) {
-        let gone: Vec<_> = old
-            .keys
-            .values()
-            .filter(|k| !caller.keys.values().any(|n| n == *k))
+        let new: Vec<_> = caller.keys.values().chain(&caller.pickup).collect();
+        let gone: Vec<_> = (old.keys.values().chain(&old.pickup))
+            .filter(|k| !new.contains(k))
             .collect();
         if !gone.is_empty() {
             revoke_keys(&gone);
@@ -207,7 +232,7 @@ pub fn revoke(name: &str) {
     let Some(caller) = policy.callers.remove(name) else {
         fail(1, format!("revoke: '{name}' is not a Caller"));
     };
-    let keys: Vec<_> = caller.keys.values().collect();
+    let keys: Vec<_> = caller.keys.values().chain(&caller.pickup).collect();
     if !keys.is_empty() {
         revoke_keys(&keys);
     }
