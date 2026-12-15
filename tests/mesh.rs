@@ -822,3 +822,71 @@ fn without_passwordless_sudo_root_is_left_out_with_one_hint() {
     assert!(!b.join(".fakeroot").exists());
     assert!(read(b.join(".claude/settings.json")).contains("Bash(ssh:*)"));
 }
+
+/// `--no-mesh` (the Server's setup): the Box key goes on, the Mesh is never
+/// touched. box-b is new and takes the vault password; box-c already has a
+/// Mesh another Box made, which stays byte for byte.
+#[test]
+fn no_mesh_installs_only_the_box_key_and_leaves_another_boxs_mesh_alone() {
+    let mut s = sandbox(
+        "mesh-none",
+        &INVENTORY.replace("auth: agent", "auth: \"env:HOST_PW\""),
+    );
+    s.set_env("HOST_PW", "pw-made-up");
+    let run = std::env::temp_dir().join("roster-t-mesh-none");
+    let _ = std::fs::remove_dir_all(&run);
+    std::fs::create_dir_all(&run).unwrap();
+    s.set_env("XDG_RUNTIME_DIR", run.to_str().unwrap());
+    s.write("hosts/box-b/ip", "10.0.0.6");
+    s.write("hosts/box-b/password", "pw-made-up");
+    let c = host(&s, "box-c", "10.0.0.7");
+    host(&s, "box-d", "10.0.0.8");
+    host(&s, "ops-01", "10.0.0.30");
+    let theirs = "# Written by roster mesh for box-c (owner box-z)\n";
+    s.write("hosts/box-c/.ssh/roster-mesh/config", theirs);
+    s.write(
+        "hosts/box-c/.ssh/roster-mesh/roster_mesh_rsa.pub",
+        OTHER_KEY,
+    );
+    s.write("hosts/box-c/ROSTER.md", "box-z's\n");
+    let keys = format!("{BOX_LINE}from=\"10.0.0.6\" {OTHER_KEY}");
+    s.write("hosts/box-c/.ssh/authorized_keys", &keys);
+    let before = snapshot(&c);
+
+    let out = s.roster(&["setup", "--no-mesh"]);
+    assert_eq!(out.code, 0, "{}\n{}", out.stdout, out.stderr);
+    assert_eq!(snapshot(&c), before, "another Box's Mesh stays");
+    let b = s.home.join("hosts/box-b");
+    assert_eq!(read(b.join(".ssh/authorized_keys")), BOX_LINE);
+    let mut files: Vec<_> = snapshot(&b).into_iter().map(|(p, _)| p).collect();
+    files.retain(|p| !p.ends_with("authorized_keys") && !p.ends_with("ip"));
+    assert_eq!(files, [b.join("password")], "nothing but the key line");
+    for h in [&b, &c] {
+        assert!(
+            !h.join("sudo.log").exists(),
+            "no Mesh step read root's files"
+        );
+    }
+    assert!(!out.stdout.contains("->"), "{}", out.stdout);
+    // The one remote script was box-b's key install: no Mesh read or apply.
+    let log = read(s.home.join("ssh.log"));
+    assert_eq!(log.matches(" sh -s").count(), 1, "{log}");
+}
+
+#[test]
+fn no_mesh_dry_run_lists_only_the_non_mesh_changes() {
+    let s = sandbox("mesh-none-dry", INVENTORY);
+    let [b, ..] = hosts_up(&s);
+    let before = snapshot(&s.home.join("hosts"));
+    let out = s.roster(&["setup", "--no-mesh", "--dry-run"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(snapshot(&s.home.join("hosts")), before);
+    // Only the key probe ran on each Host: no read script.
+    let log = read(s.home.join("ssh.log"));
+    assert_eq!(log.lines().count(), 4, "{log}");
+    assert!(log.lines().all(|l| l.ends_with(" exit 0")), "{log}");
+    assert!(out.stdout.contains("would write "), "{}", out.stdout);
+    assert!(!out.stdout.contains("->"), "{}", out.stdout);
+    assert!(!out.stdout.contains("box-b: would"), "{}", out.stdout);
+    assert!(!b.join("sudo.log").exists());
+}
