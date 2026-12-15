@@ -1,0 +1,12 @@
+[package]
+name = "roster-server"
+version.workspace = true
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0"
+description = "Share roster from one Server: sshd runs it for each Caller"
+repository = "https://github.com/2styx2/roster"
+publish = false
+
+[dependencies]
+lexopt = "0.3"
