@@ -67,9 +67,18 @@ if [ -n "$FAKE_HOSTS" ]; then
   fi
   [ -e "$dir/mute" ] && exit 0
   # A `powershell` file there: a Windows Host's shell, which has `exit` but
-  # no `true` (and no sh for remote scripts).
+  # no `true` (and no sh for remote scripts). roster-server enroll's
+  # `powershell ... -EncodedCommand CODE` is appended to $FAKE_HOSTS/NAME.ps
+  # and run by pwsh (its own files outside the Host), if there is one.
   if [ -e "$dir/powershell" ]; then
     case "$*" in exit | "exit "*) exit 0 ;; esac
+    case "$*" in "powershell -NoProfile -NonInteractive -EncodedCommand "*)
+      echo "$*" >>"$FAKE_HOSTS/$name.ps"
+      cd "$dir" || exit 255
+      p=$FAKE_HOSTS/.pwsh
+      HOME=$dir XDG_CACHE_HOME=$p XDG_DATA_HOME=$p XDG_CONFIG_HOME=$p POWERSHELL_TELEMETRY_OPTOUT=1 \
+        POWERSHELL_UPDATECHECK=Off exec pwsh -NoProfile -NonInteractive -EncodedCommand "${*##* }" ;;
+    esac
     echo "    + FullyQualifiedErrorId : CommandNotFoundException" >&2
     exit 1
   fi
