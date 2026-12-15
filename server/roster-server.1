@@ -1,0 +1,53 @@
+.TH ROSTER\-SERVER 1 2026-12-15 "roster-server 0.7.13" "User Commands"
+.SH NAME
+roster\-server \- share roster from one Server
+.SH SYNOPSIS
+.B roster\-server
+.B version
+.br
+.B roster\-server
+.RB [ \-h | \-\-help ]
+.RB [ \-V | \-\-version ]
+.SH DESCRIPTION
+.B roster\-server
+runs on one Box, the Server, beside the normal
+.BR roster (1),
+and lets Callers use the Hosts in their Scope without holding a secret.
+sshd starts it for each connection; it is not a daemon.
+It talks to roster only by running it.
+.PP
+roster and roster\-server are built from the same workspace and released
+from the same tag, so they print the same version.
+.SH COMMANDS
+.TP
+.B version
+Print roster\-server's version.
+.SH OPTIONS
+.TP
+.BR \-h ", " \-\-help
+Print short usage and exit 0; so does a bare
+.BR roster\-server .
+.TP
+.BR \-V ", " \-\-version
+Print roster\-server's version and exit 0.
+.SH EXIT STATUS
+.TP
+.B 0
+Success.
+.TP
+.B 2
+Usage error: an unknown command or option.
+.SH DIAGNOSTICS
+Errors are one line on stderr, prefixed
+.BR "roster\-server: " ,
+with a hint on the next line.
+.TP
+.BI "unknown command '" NAME '
+.TQ
+.BI "invalid option '" OPTION '
+The hint says
+.BR "`roster\-server \-h` lists the commands and their options" ;
+exit 2.
+.SH SEE ALSO
+.BR roster (1),
+.BR sshd (8)
