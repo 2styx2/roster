@@ -1,0 +1,1260 @@
+.TH ROSTER\-SERVER 1 2026-12-15 "roster-server 0.7.13" "User Commands"
+.SH NAME
+roster\-server \- share roster from one Server
+.SH SYNOPSIS
+.B roster\-server
+.BR unlock " | " lock
+.br
+.B roster\-server status
+.RB [ \-\-json ]
+.br
+.B roster\-server sign
+.I NAME KEY
+.br
+.B roster\-server enroll
+.I HOST
+.RB [ \-\-scope
+.IR S ,...]
+.RB [ \-\-sudo ]
+.RB [ \-\-undo ]
+.br
+.B roster\-server push
+.I HOST
+.br
+.B roster\-server
+.B version
+.br
+.B roster\-server
+.BR gate " | " pickup
+.br
+.B roster\-server
+.RB [ \-h | \-\-help ]
+.RB [ \-V | \-\-version ]
+.SH DESCRIPTION
+.B roster\-server
+runs on one Box, the Server, beside the normal
+.BR roster (1),
+and lets Callers use the Hosts in their Scope without holding a secret.
+sshd starts it for each connection; it is not a daemon.
+It talks to roster only by running it.
+.PP
+roster and roster\-server are built from the same workspace and released
+from the same tag, so they print the same version.
+.SH COMMANDS
+.BR unlock ", " lock ", " status ", " sign ", " allow ", " revoke ", " enroll ", " push ", " ls " and " log
+are Admin commands: they run only as the service user,
+.BR roster\-server ,
+for example
+.BR "sudo \-u roster\-server roster\-server unlock" .
+.TP
+.B unlock
+Start the day.
+Unlock the vault with
+.B roster vault unlock
+(it asks for the master password, or reads
+.BR BW_PASSWORD )
+and make a fresh certificate authority, the day's CA, in the run dir.
+The vault session lasts 12 hours from the moment unlock starts, and every
+certificate signed today ends then.
+An earlier CA is destroyed first, so its certificates die.
+Then it does what
+.B push
+does for every enrolled Host: the queued cleanups, then a certificate for
+each account; a Host it can't reach is listed and the rest go on (exit 0).
+The run dir is
+.I /run/user/UID/roster\-server
+(the service user's tmpfs, mode 0700); unlock refuses a run dir that isn't
+memory-backed, so the CA never reaches a disk or a backup, and a reboot
+locks the Server.
+It prints
+.BI "roster\-server: unlocked until " TIME\fR.\fP
+.TP
+.B lock
+Destroy the day's CA, so every certificate dies at once, then lock the
+vault with
+.BR "roster vault lock" ,
+and print
+.BR "roster\-server: locked" .
+.TP
+.BR status " [" \-\-json ]
+Print
+.B locked
+or
+.BI "unlocked until " TIME
+(UTC, as
+.IR YYYY\-MM\-DDTHH:MM:SSZ )
+and how many Callers hold a valid certificate today.
+Past the vault session's end the Server is locked.
+.B \-\-json
+prints one object:
+.BR "{\(dqstate\(dq:\(dqunlocked\(dq,\(dquntil\(dq:\(dq" TIME "\(dq,\(dqcallers\(dq:" N }
+or
+.BR "{\(dqstate\(dq:\(dqlocked\(dq,\(dquntil\(dq:null,\(dqcallers\(dq:0}" .
+.TP
+.BI "sign " "NAME KEY"
+Certify the public key
+.I KEY
+as the Caller
+.IR NAME :
+principal and key id
+.IR NAME ,
+valid until the vault session ends, forced command
+.BR "roster\-server gate" ,
+no pty and no forwarding of any kind.
+ssh\-keygen writes the certificate beside the key
+.RI ( KEY
+without
+.BR .pub ,
+plus
+.BR \-cert.pub );
+its path is printed.
+.I NAME
+is letters, digits,
+.BR . ", " _ " and " \- .
+.TP
+.BI "allow " NAME " \-\-key " FILE "\fR [\fP\-\-pickup \fIFILE\fP\fR] [\fP\-\-scope \fIS\fP,...\fR] [\fP\-\-sudo\fR]\fP"
+Make
+.I NAME
+a Caller, or change it, and certify the public key in
+.I FILE
+for today as
+.B sign
+does (the certificate's path is printed; while the Server is locked there is
+none, and the line says so).
+.I NAME
+is a Host Caller when it is a Host in the Inventory, else a Person Caller.
+.B \-\-scope
+(comma-separated or repeated) gives the groups and Host names it may act on;
+a Host Caller without it gets its own group and nothing wider, a Person
+Caller must have it, and
+.B all
+(every Host) is only ever what was given.
+.B \-\-sudo
+lets it run commands as root on Hosts; without it, never.
+.B \-\-pickup
+gives a Person Caller's pickup key (a key of its own, never the
+.B \-\-key
+one): it then fetches its certificate itself each day (see
+.BR "PERSON CALLERS" ).
+The policy keeps the key without its comment.
+A key in the revocation list is refused; a key the Caller held before and
+no longer holds goes into the revocation list.
+.TP
+.BI "revoke " NAME
+Block the Caller at once: its keys go into the revocation list sshd reads
+.RI ( ~/.config/roster\-server/revoked.krl ,
+an OpenSSH KRL made with
+.BR "ssh\-keygen \-k" ),
+which blocks each key and every certificate for it on the next connection,
+even inside its 12 hours; then the Caller leaves the policy.
+It prints
+.BI "roster\-server: revoked " NAME ": its keys are in " KRL\fR.\fP
+A revoked key can't be allowed again.
+For an enrolled Host, revoke then removes what enroll wrote there, as
+.B enroll \-\-undo
+does; when the Host can't be reached, that cleanup is queued in the
+policy
+.RB ( cleanup ,
+shown by
+.BR ls )
+and every
+.B push
+and
+.B unlock
+tries it again (exit 0 either way: the keys are blocked already).
+.TP
+.B revoke \-\-all
+Destroy the day's CA, so every certificate dies at once, and make a new one
+good until the same vault session ends.
+The vault stays unlocked, so certificates are reissued (\fBallow\fP,
+\fBsign\fP) without the master password.
+While the Server is locked there is nothing to destroy and it stays locked.
+.TP
+.BI "enroll " HOST "\fR [\fP\-\-scope \fIS\fP,...\fR] [\fP\-\-sudo\fR]\fP"
+Make the Linux Host
+.I HOST
+(for a Windows Host see
+.BR "WINDOWS CALLERS" )
+a Host Caller named
+.IR HOST ,
+over the Server's own ssh access: enroll runs
+.B roster run
+.I HOST
+with a POSIX sh script, as the Server's Box key, once as the Host's ssh
+login and once as root (through
+.BR "sudo \-n" ;
+a login that is root is set up once).
+For each account it makes a Caller key on the Host
+.RI ( ~/.ssh/roster\-server/id_ed25519 ,
+comment
+.IB roster\-server: HOST / ACCOUNT\fR);
+the private key never leaves the Host: only the public key comes back, the
+policy keeps it under
+.B keys
+by account, and only the certificate goes out
+.RI ( id_ed25519\-cert.pub ,
+key id
+.IB HOST / ACCOUNT\fR,
+principal
+.IR HOST ;
+none while the Server is locked, and the line says so).
+It also writes, in each account's home:
+.RS
+.TP
+.I ~/.ssh/roster\-server/config
+the alias
+.B roster\-server
+for the Server: its address as the Host sees the Server's connection
+.RB ( SSH_CONNECTION ),
+the policy's
+.B port
+(22), the service user, the Caller key and certificate, no forwarding, no
+terminal.
+.TP
+.I ~/.ssh/roster\-server/known_hosts
+the Server's sshd host keys (from
+.IR /etc/ssh ),
+pinned under the alias with strict checking.
+.TP
+.I ~/.ssh/config
+two lines on top, the mark
+.B "# roster\-server: the Server's ssh alias (roster\-server enroll adds and removes these two lines)"
+and
+.BR "Include ~/.ssh/roster\-server/config" .
+.TP
+.I ~/.local/bin/roster\-remote
+the client: it sends its arguments as one JSON list on stdin to the alias,
+with no ssh command, and exits with what comes back.
+On a Host that has roster,
+.B roster remote ...
+runs it as a plugin.
+.TP
+.I ~/.claude/ROSTER\-SERVER.md
+for Claude: how to use
+.BR roster\-remote ,
+the rules (never ask for addresses or passwords, GET is fine, ask before
+changing anything), the exit codes, and only the Hosts in the Caller's
+Scope (more than 60: a line on how to list them).
+.TP
+.I ~/.claude/CLAUDE.md
+two lines on top, the mark
+.B "<!\-\- roster\-server: roster\-server enroll adds and removes these two lines \-\->"
+and the import
+.BR @~/.claude/ROSTER\-SERVER.md .
+.TP
+.I ~/.claude/settings.json
+the allow rules
+.B Bash(roster\-remote:*)
+and
+.BR "Bash(roster remote:*)" ,
+and one sentence in auto mode's allow list (after
+.BR $defaults ).
+.RE
+.IP
+A Host Caller's Scope is its own group unless
+.B \-\-scope
+gives one;
+.B \-\-sudo
+grants
+.BR "run \-\-sudo" ;
+a
+.B web
+grant stays as it was.
+A Caller key in the revocation list is replaced with a new one, and a key
+the Caller held before and no longer holds goes into it.
+Running enroll again changes only what is out of date: a file is rewritten
+only when it changes, and the certificate only when it isn't today's.
+Lines and files written by roster or by the Mesh are never changed, and
+their marks are never matched.
+enroll refuses, with one line, a Host on the never-enroll list, a Password
+Host, an unreviewed Host and the Server itself.
+.TP
+.BI "enroll " HOST " \-\-undo"
+Take the Host back: its keys go into the revocation list and it leaves the
+policy, as
+.B revoke
+does; then, for the login and root, the two marked lines, the rules and
+roster\-server's own files are removed, and the directories enroll made if
+they are empty, so the Host is as it was before enroll.
+A Host that can't be reached is queued for cleanup, as with
+.BR revoke .
+.TP
+.BI "push " HOST
+Give the enrolled Host
+.I HOST
+today's certificate for each account (its login and root; a Windows
+Host's login), signed for the
+public keys the policy keeps and written to
+.I ~/.ssh/roster\-server/id_ed25519\-cert.pub
+there, as
+.B unlock
+does for every enrolled Host: for a Host that was down at unlock, or after
+.BR "revoke \-\-all" .
+Nothing else on the Host changes; no private key or secret is sent, and
+none comes back.
+The queued cleanups run first (a
+.I HOST
+in the queue is cleaned up, not refused).
+Prints
+.BI "pushed " HOST ": certificates until " TIME\fR.\fP
+Exit 1 if
+.I HOST
+isn't an enrolled Host or wasn't done, 75 while the Server is locked.
+.TP
+.BR ls " [" \-\-json ]
+List the Callers, one per line:
+.IR "NAME KIND SCOPE FLAGS CERTIFICATE" ,
+where
+.I KIND
+is
+.B host
+or
+.BR person ,
+.I FLAGS
+is
+.BR sudo ,
+.BR web ,
+both or
+.BR \- ,
+and
+.I CERTIFICATE
+is
+.BI "until " TIME
+for a Caller certified today, else
+.BR none .
+.B \-\-json
+prints
+.BR "{\(dqv\(dq:1,\(dqcallers\(dq:[{\(dqname\(dq,\(dqkind\(dq,\(dqscope\(dq,\(dqsudo\(dq,\(dqweb\(dq,\(dqcertificate\(dq}]}" ,
+the certificate being its end or
+.BR null ,
+and
+.B \(dqcleanup\(dq
+the Hosts queued for cleanup.
+A queue that isn't empty adds a last text line,
+.BI "cleanup queued: " HOST\fR,...\fP
+.TP
+.BR log " [" \fINAME\fP ]
+Print the gate's log (see
+.BR LOG )
+from
+.BR "journalctl \-t roster\-server \-o cat" ;
+with
+.IR NAME ,
+only that Caller's requests.
+The service user reads its own journal entries; on a system journal it
+must be in the
+.B systemd\-journal
+group.
+.TP
+.B version
+Print roster\-server's version.
+.TP
+.B gate
+Run by sshd, never by hand: the forced command of every Caller's
+certificate.
+It takes the Caller from the certificate sshd accepted (see
+.BR "CALLER IDENTITY" ),
+reads the command as one JSON list of strings on stdin, such as
+.B [\(dqls\(dq,\(dq\-\-json\(dq]
+(at most 64 KiB), checks it against the Caller's entry in the policy,
+runs roster, and writes one log line.
+When stdin is empty and the ssh command is set
+.RB ( SSH_ORIGINAL_COMMAND ,
+as in
+.BR "ssh \-n SERVER ls \-\-json" ),
+that command is split at spaces, without a shell; it may hold no quote or
+backslash: anything quoted needs the JSON form.
+.IP
+While the Server is locked, or its day is over, the gate runs nothing
+(exit 75).
+It also runs nothing while the Server is itself a Host in a Mesh group or
+in any Caller's Scope: a Host named as this machine, or whose address is
+one of its addresses
+.RB ( "ip \-o addr" ;
+with a loopback address listed, every loopback address counts), its
+hostname,
+.B localhost
+or an unspecified address.
+.IP
+roster is the
+.B roster
+beside
+.B roster\-server
+(they install together), run as
+.BI "roster \-c " ~/.config/roster/roster.yml
+from the service user's HOME, with only
+.B HOME
+and
+.B PATH=/usr/local/bin:/usr/bin:/bin
+in its environment, plus the run dir as
+.B XDG_RUNTIME_DIR
+(so askpass sockets and web sessions die with the CA): nothing the Caller
+or the session sets, such as
+.B ROSTER_CONFIG
+or
+.BR PATH ,
+reaches it.
+.IP
+The gate never passes the Caller's arguments to roster as they came: it
+checks each against the command's own form below (each flag alone, as
+written, at most once: no
+.BI \-\-flag= VALUE\fR,\fP
+no
+.BR \-dBODY ),
+resolves every target to Hosts itself, and runs roster with an argv it
+builds from the Host names.
+A target resolves as roster resolves it: per comma-separated word, the
+Hosts of that name, else the Hosts of that group.
+If any Host a word reaches is outside the Caller's Scope, or a word
+reaches none, the whole command is refused.
+Allowed commands print roster's own output, JSON and exit codes:
+.RS
+.TP
+.BR "ls " [ \-\-json "] [" \fIFILTER\fP ]
+roster's own
+.B ls
+lines, or its
+.B \(dqv\(dq: 1
+JSON document, holding only the Hosts in the Caller's Scope.
+.I FILTER
+matches as in roster; a Host outside the Scope is reported exactly as a
+Host that does not exist:
+.BI "roster: '" FILTER "' matched no Host name, group, type or product" ,
+exit 1.
+.TP
+.BR "check " [ \-\-json "] [" \fITARGET\fP ]
+roster's
+.BR check ;
+without
+.IR TARGET ,
+every Host in the Scope.
+.TP
+.BR "run " [ \-\-json "] [" \-\-sudo "] " \fITARGET\fP " \-\- " \fICMD\fP
+roster's
+.BR run ,
+Password Hosts included;
+.I CMD
+is everything after the first
+.BR \-\- .
+.B \-\-sudo
+needs the Caller's
+.B sudo
+grant.
+.TP
+.BR "web " [ \-k "] [" "\-d \fIBODY\fP" "] [" "\-H \fIHEADER\fP" "]... " "\fIHOST\fP [\fISERVICE\fP] \fIMETHOD PATH\fP"
+roster's
+.BR web ;
+needs the Caller's
+.B web
+grant.
+.I BODY
+reaches curl byte for byte; a
+.I BODY
+or
+.I HEADER
+starting with
+.B @
+(curl reads a file) is refused.
+.RE
+.IP
+Anything else is refused:
+.BR \-c ,
+any other flag or form, and every other command
+.RB ( add ", " sync ", " setup ", " vault ", " pick ", " ssh ,
+plugins, help).
+Control characters are malformed input, except tab, CR and newline in a
+.I BODY
+and in
+.IR CMD .
+.TP
+.B pickup
+Run by sshd, never by hand: the forced command of every pickup key.
+It finds the Person Caller whose pickup key sshd accepted (see
+.BR "PERSON CALLERS" ),
+certifies that Caller's
+.B \-
+key for today as
+.B sign
+does, prints the certificate and writes one log line
+.RB ( cmd=[\(dqpickup\(dq] ).
+While the Server is locked, or for a key no Caller holds as its pickup
+key, it prints nothing and exits 75; with any ssh command it is refused
+(77).
+It never reads stdin.
+.SH CALLER IDENTITY
+sshd's
+.B ExposeAuthInfo yes
+writes the accepted key to the file named by
+.BR SSH_USER_AUTH ,
+as
+.IR "publickey TYPE\-cert\-v01@openssh.com BASE64" .
+The gate reads that certificate's key id with
+.BR "ssh\-keygen \-L" :
+.I NAME
+or
+.IR NAME / ACCOUNT ,
+each of letters, digits,
+.BR . ,
+.B _
+and
+.BR \- .
+.I NAME
+is the Caller;
+.I ACCOUNT
+(which of its keys: a login user, root) goes into the log, else
+.BR \- .
+Nothing the Caller sends can name the Caller.
+No certificate, a plain key, a key id of another shape, or a
+.I NAME
+the policy does not hold is refused.
+.SH PERSON CALLERS
+A person's machine has no sshd to push a certificate to, so the person
+fetches it.
+Each Person Caller holds two keys: its Caller key, which the day's
+certificates are for, and a pickup key, a plain key that sshd lets run only
+.BR pickup .
+Two keys, not one, because sshd picks the forced command by the key that
+signs in: with one key, a certificate sshd stops trusting (expired, or the
+CA replaced) would let the same key in as a plain key, and a request would
+run
+.B pickup
+instead of the gate.
+A pickup key alone gets a certificate for a key its holder lacks, nothing
+while the Server is locked, and nothing after
+.B revoke
+(its line leaves
+.IR pickup_keys ,
+and the key goes into the revocation list).
+.PP
+One-time setup, on the person's machine (Linux or WSL; Windows: see
+.BR "WINDOWS CALLERS" ),
+with
+.B roster\-remote
+installed (\fBmake install\fP puts it beside roster):
+.TP
+.BI "roster\-remote setup " NAME " " SERVER " \fR[\fP" PORT \fR]\fP
+Makes
+.I ~/.ssh/roster\-server/id_ed25519
+(the Caller key) and
+.I pickup_ed25519
+if they aren't there, pins the Server's host keys
+.RB ( ssh\-keyscan )
+in
+.I ~/.ssh/roster\-server/known_hosts
+under the alias and prints their fingerprints to check with the Admin,
+writes
+.I ~/.ssh/roster\-server/config
+with two aliases,
+.B roster\-server
+(the Caller key and its certificate) and
+.B roster\-server\-pickup
+(the pickup key), and puts two lines on top of
+.IR ~/.ssh/config :
+the mark
+.B "# roster\-server: the Server's ssh alias (roster\-remote setup added these two lines)"
+and
+.BR "Include ~/.ssh/roster\-server/config" .
+Then it prints both public keys and the
+.B allow
+line for the Admin.
+It never prints, copies or moves a private key, and touches no file of a
+local roster
+.RI ( ~/.config/roster ,
+.IR ~/.ssh/config.d/roster ,
+.IR ~/.ssh/known_hosts ).
+Running it again keeps the keys.
+It refuses an account where
+.B enroll
+made the keys.
+To undo it: remove
+.I ~/.ssh/roster\-server
+and the two lines.
+.PP
+Each later
+.B roster\-remote
+.I COMMAND
+first fetches today's certificate through
+.B roster\-server\-pickup
+when there is none or it has expired, and once more when sshd refuses the
+one it has; then it sends the command.
+While the Server is locked that fetch exits 75, and so does roster\-remote,
+without sending the command.
+.SH WINDOWS CALLERS
+A Windows machine is a Caller with Windows' own OpenSSH client
+.RI ( C:\eWindows\eSystem32\eOpenSSH ,
+else the first
+.B ssh
+on PATH) and three files that do what
+.B roster\-remote
+does on Linux:
+.B roster\-remote.ps1
+(for Windows PowerShell 5.1 and PowerShell 7), the one-line launcher
+.B roster\-remote.cmd
+beside it, which runs it with
+.B powershell \-ExecutionPolicy Bypass \-File
+(from cmd, and from PowerShell where scripts are blocked), and, for Git
+Bash,
+.B roster\-remote
+(sh), which runs it the same way with no MSYS path conversion.
+The arguments go to the Server as one JSON list on stdin, UTF-8 without a
+BOM, so no shell's quoting touches them on the way; exit codes and the
+locked line (75) are those of
+.BR roster\-remote .
+Each shell parses the words first, as it does for any program:
+.RS
+.IP \(bu 2
+cmd and roster\-remote.cmd: "..." quotes, \e" a quote inside them,
+.I %VAR%
+expands (in a batch file
+.I %%
+is a %); an argument can't hold a newline.
+From PowerShell, roster\-remote.cmd gets PowerShell's quoting for programs,
+which loses a " inside an argument in Windows PowerShell.
+.IP \(bu 2
+PowerShell running roster\-remote.ps1 itself: quote what PowerShell
+would read as something else
+.RB ( 1kb ,
+.BR 007 ,
+.BR \-x:y );
+.I a,b
+arrives as
+.IR a,b ;
+the
+.B \-\-
+of
+.B run
+that PowerShell swallows is put back after
+.IR TARGET .
+.IP \(bu 2
+Git Bash: sh quoting, as on Linux.
+.RE
+.PP
+.B "enroll"
+.I HOST
+for a Host with
+.B "os: windows"
+in the Inventory sets up its ssh login only (no root), in Windows
+PowerShell: enroll runs
+.B roster run
+.I HOST
+.B \-\- powershell \-NoProfile \-NonInteractive \-EncodedCommand
+.IR CODE ,
+which reads the same in cmd and PowerShell (either may be the Host's
+OpenSSH shell).
+A command fits cmd's 8191-character line; longer code goes in pieces into a
+file in the user's temp directory, which the last command removes before
+running it.
+The Host needs the Server's Box key put in by hand
+.RB ( "roster setup"
+skips Windows Hosts) and Windows' OpenSSH client.
+The same files and marked lines as on Linux go under the user's profile,
+with
+.IR ~/.local/bin/roster\-remote.ps1 ,
+.I roster\-remote.cmd
+and Git Bash's
+.I roster\-remote
+for the client (not on PATH by itself: ROSTER\-SERVER.md names the full
+path), and the private key's ACL allows only the user
+.RB ( "icacls /inheritance:r /grant:r" ),
+as Windows' OpenSSH insists.
+.B \-\-undo
+removes them as on Linux;
+.B push
+writes the login's certificate.
+.PP
+A person on Windows copies
+.I server/src/win/roster\-remote.ps1
+and
+.I roster\-remote.cmd
+from a checkout into one directory on PATH and runs
+.BI "roster\-remote setup " NAME " " SERVER " \fR[\fP" PORT \fR]\fP
+from cmd or PowerShell: the same keys (each private key only the user's),
+aliases with full paths, pinned host keys and two lines on top of
+.I ~/.ssh/config
+as on Linux (see
+.BR "PERSON CALLERS" ).
+.SH POLICY
+.I ~/.config/roster\-server/policy.json
+of the service user, one JSON object:
+.PP
+.RS
+.nf
+{"callers": {
+  "app\-dev": {"kind": "host", "scope": ["dev"],
+              "keys": {"admin": "ssh\-ed25519 AAAA...", "root": "..."}},
+  "pat": {"kind": "person", "scope": ["all"], "sudo": true,
+          "keys": {"\-": "ssh\-ed25519 AAAA..."}}
+}}
+.fi
+.RE
+.TP
+.B callers
+Callers by name, the certificate's key id
+.IR NAME .
+.TP
+.B scope
+The groups and Host names the Caller may act on;
+.B all
+is every Host.
+.TP
+.B kind
+.B host
+(a Host Caller) or
+.B person
+(a Person Caller, the default).
+.TP
+.B sudo
+.B true
+lets the Caller use
+.B run \-\-sudo
+(commands as root on Hosts); default
+.BR false .
+.TP
+.B web
+.B true
+lets the Caller use
+.B web
+(call web APIs); default
+.BR false .
+.TP
+.B keys
+The Caller's public keys
+.RI ( "TYPE BASE64" )
+by account;
+.B \-
+is a Person Caller's one key.
+.B revoke
+puts them in the revocation list.
+.TP
+.B pickup
+A Person Caller's pickup key
+.RI ( "TYPE BASE64" ),
+set by
+.BR "allow \-\-pickup" ;
+.B revoke
+puts it in the revocation list too.
+.TP
+.B never_enroll
+Host names
+.B enroll
+refuses: targets, never Callers (domain controllers, say).
+.TP
+.B port
+The port of the Server's sshd that enrolled Hosts connect to; default 22.
+.TP
+.B cleanup
+Revoked Hosts whose enroll files are still to be removed; written by
+.BR revoke ,
+emptied by
+.B push
+and
+.BR unlock .
+.PP
+And at the top level, beside
+.BR callers :
+.TP
+.B never_enroll
+Host names that may be targets but never Callers, such as domain
+controllers; default empty.
+.PP
+Every write of the policy also writes sshd's
+.B AuthorizedPrincipalsFile
+beside it,
+.IR principals ,
+one Caller name a line, so sshd itself refuses a certificate for a name
+the policy no longer has, and
+.IR pickup_keys ,
+sshd's
+.BR AuthorizedKeysFile :
+each Caller's pickup key as
+.BI "restrict,command=\(dq" PATH " pickup\(dq " "TYPE BASE64 NAME" ,
+so the key can run
+.B pickup
+and nothing else (no pty, no forwarding).
+.PP
+Names are letters, digits,
+.BR . ,
+.B _
+and
+.BR \- ,
+not starting with
+.BR \- .
+A key the gate does not know, anywhere in the file, is an error, so a typo
+never widens access; so is a missing or unreadable file.
+Either way the gate refuses every request (exit 1) until it is fixed.
+.SH LOG
+Each request through the gate, allowed or refused, is one line to the
+journal
+.RB ( "logger \-t roster\-server" ;
+read it with
+.BR "journalctl \-t roster\-server" ):
+.PP
+.RS
+.nf
+time=2026\-12\-15T09:30:00Z caller=app\-dev account=admin
+  cmd=["ls","\-\-json"] hosts=box\-a,box\-b exit=0 ms=41
+.fi
+.RE
+.PP
+(one line).
+.B time
+is UTC,
+.B cmd
+the command as JSON,
+.B hosts
+the Hosts it reached, and a refused request ends with
+.BR reason=\(dq...\(dq .
+A field not known yet is
+.BR \- ;
+malformed input is never logged, only
+.BR cmd=\- .
+Command output never goes into the log, nor a
+.B web
+body or header: the value after
+.B \-d
+or
+.BR \-H ,
+and everything from an option the gate does not take on, is logged as
+.BR \(dq*\(dq .
+.SH INSTALL
+From a roster checkout, as a user who may sudo:
+.PP
+.RS
+.B sh scripts/server\-install.sh
+.RE
+.PP
+makes the service user
+.B roster\-server
+(home
+.IR /var/lib/roster\-server ,
+shell
+.IR /bin/sh ,
+no password; lingering, so its run dir
+.I /run/user/UID
+exists for
+.BR unlock ;
+in the
+.B systemd\-journal
+group, so
+.B log
+can read the journal), installs roster and roster\-server with
+.B make install
+into
+.IR /usr/local ,
+and writes the service user's state: an empty policy
+.RB ( "{\(dqcallers\(dq: {}, \(dqnever_enroll\(dq: []}" ),
+empty
+.I principals
+and
+.I pickup_keys
+files and an empty revocation list.
+It then writes the sshd drop-in
+.I /etc/ssh/sshd_config.d/roster\-server.conf
+(from
+.IR server/sshd.conf ):
+one
+.B Match User roster\-server
+block, closed by
+.BR "Match all" ,
+so no other user and no other sshd setting changes.
+For the service user it trusts the day's CA
+.RB ( TrustedUserCAKeys
+.IR /run/user/UID/roster\-server/ca.pub ,
+absent while locked), takes Caller names from
+.IR principals ,
+refuses keys in
+.I revoked.krl
+.RB ( RevokedKeys ),
+accepts plain keys only from
+.I pickup_keys
+(Person Callers' pickup keys, which only roster\-server writes), signs in by
+public key only, sets
+.B ExposeAuthInfo yes
+for the gate, and turns off every kind of forwarding, X11, the pty, tunnels
+and
+.IR ~/.ssh/rc .
+Every key it accepts carries a forced command, so no shell and no
+subsystem (sftp) runs.
+The script keeps the drop-in only if
+.B sshd \-t
+takes it and
+.B sshd \-T
+shows it applied to the service user, with no
+.B AcceptEnv
+beyond locale and colour variables
+.RB ( HOME ,
+.B SSH_USER_AUTH
+and
+.B ROSTER_SERVER_*
+can never come from a Caller), then reloads sshd.
+Once the Inventory is in
+.IR ~/.config/roster/roster.yml ,
+a run also installs the Server's key on the Hosts with
+.BR "roster setup \-\-no\-mesh" .
+It is safe to run again, and ends with the next steps.
+.PP
+.B sh scripts/server\-install.sh \-\-undo
+removes it all: the Server's key from the Hosts
+.RB ( "roster setup \-\-undo \-\-no\-mesh" ,
+when there is an Inventory), the day's CA, the drop-in, the service user
+and its home, and both binaries and man pages.
+.SH INVENTORY
+The Server's Inventory is
+.I ~/.config/roster/roster.yml
+of the service user, in the same format as every Box's.
+Only an Admin changes it, as the service user, with roster itself:
+.BR "roster add" ,
+.B roster sync
+(new Hosts from the vault), then
+.B roster setup \-\-no\-mesh
+to install the Server's key on new Hosts (plain
+.B roster setup
+would build a second Mesh).
+Make that directory a clone of the Inventory's git repo and commit and push
+as a Box does.
+Callers can never write it: the gate runs only
+.BR ls ", " check ", " run " and " web .
+.PP
+Scopes are names, resolved at request time from
+.BR "roster ls \-\-json" :
+a Host added to a group in a Scope is reachable at once, and a renamed or
+removed group or Host drops out of every Scope that names it.
+If a change puts the Server itself in a Scope or a Mesh group, the gate
+refuses everything until it is taken out.
+After a change, compare
+.B roster\-server ls
+with
+.BR "roster ls" .
+Whoever may push to the Inventory's repo can put an
+.B auth: cmd:
+in it that the Server runs: keep that right to Admins.
+See the tutorial, docs/tutorial.md in the source.
+.SH OPTIONS
+.TP
+.BR \-h ", " \-\-help
+Print short usage and exit 0; so does a bare
+.BR roster\-server .
+.TP
+.BR \-V ", " \-\-version
+Print roster\-server's version and exit 0.
+.SH EXIT STATUS
+.TP
+.B 0
+Success.
+.TP
+.B 1
+Error: the vault didn't unlock or lock, the CA can't be made, ssh\-keygen
+failed, the policy won't load, or roster can't run.
+.TP
+.B 2
+Usage error: an unknown command or option, a missing or bad argument.
+.TP
+.B 65
+.BR gate :
+malformed input.
+.TP
+.B 75
+The Server is locked (for the gate: or its day is over; for
+.BR pickup :
+or the key is no Caller's pickup key).
+.TP
+.B 77
+Refused: an Admin command run as another user, a
+.B gate
+request, or an ssh command to a pickup key.
+.PP
+An allowed gate command exits with roster's own code.
+.SH DIAGNOSTICS
+Errors are one line on stderr, prefixed
+.BR "roster\-server: " ,
+with a hint on the next line.
+.TP
+.BI "unknown command '" NAME '
+.TQ
+.BI "invalid option '" OPTION '
+The hint says
+.BR "`roster\-server \-h` lists the commands and their options" ;
+exit 2.
+.PP
+Other errors are one line, without a hint:
+.TP
+.BI "" CMD " is an Admin command: run it as roster\-server (sudo \-u roster\-server roster\-server " CMD )
+Exit 77.
+.TP
+.B the Server is locked: an Admin runs `roster\-server unlock`
+Exit 75.
+.TP
+.BI "unlock: " DIR " isn't memory\-backed (tmpfs), and the CA must never reach a disk"
+.TQ
+.B unlock: the vault stayed locked, and so does the Server
+.TQ
+.B lock: the CA is gone, but the vault didn't lock
+.TQ
+.BI "allow: the key in " FILE " is revoked: ask for a new one"
+.TQ
+.B can't read the Inventory with `roster ls \-\-json`
+.TQ
+.BI "revoke: '" NAME "' is not a Caller"
+.TQ
+.BI "revoke: can't update " KRL
+.TQ
+.B revoke \-\-all: every certificate is dead, but no new CA could be made: run `roster\-server unlock`
+.TQ
+.B log: journalctl \-t roster\-server failed
+.TQ
+.BI "unlock: can't make " DIR ": " ERROR
+.TQ
+.B unlock: can't make the day's CA; the Server stays locked
+.TQ
+.BI "sign: ssh\-keygen can't sign " KEY
+.TQ
+.BI "sign: can't record the certificate: " ERROR
+.TQ
+.BI "policy " PATH ": " ERROR
+.TQ
+.BI "enroll: '" HOST "' isn't a Host in the Inventory"
+.TQ
+.BI "enroll: '" HOST "' is on the never\-enroll list"
+.TQ
+.BI "enroll: '" HOST "' is a Password Host: Callers need its key access"
+.TQ
+.BI "enroll: '" HOST "' is unreviewed: review it in roster.yml first"
+.TQ
+.BI "enroll: '" HOST "' is the Server itself"
+.TQ
+.BI "enroll: " HOST " didn't say where the Server's connection comes from (SSH_CONNECTION)"
+.TQ
+.BI "enroll: no sshd host key in " DIR
+.TQ
+.BI "enroll: " HOST ": no Caller key for " ACCOUNT
+.TQ
+.BI "enroll: roster: " ERROR
+.TQ
+.BI "enroll: " FILE ": " ERROR
+.TQ
+.BI "enroll: " HOST ": " ACCOUNT ": " WHY
+The last is the script failing on the Host (for root: sudo asks for a
+password there); rerunning finishes it.
+Exit 1.
+.TP
+.BI "push: '" HOST "' isn't an enrolled Host"
+Exit 1.
+.TP
+.BI "push: " HOST ": " ACCOUNT ": " WHY
+The Host was not reached, or has no Caller key
+.RB ( "no Caller key here: enroll it again" );
+the others go on.
+.TP
+.BI "cleanup: " HOST ": " WHY "; queued for the next push or unlock"
+From
+.BR revoke ,
+.BR "enroll \-\-undo" ,
+.B push
+or
+.BR unlock ;
+the queue keeps it.
+.PP
+Lines of their own on stdout:
+.BI "pushed " HOST ": certificates until " TIME
+and
+.BI "" HOST ": enroll's files are gone from it" .
+.PP
+.B roster\-remote
+on a Host prints one line and exits 75 when there is no certificate, its
+end has passed (checked before connecting), or the Server's sshd refuses it
+(the day's CA is gone):
+.B roster\-remote: the Server is locked or this machine's certificate has expired: an Admin runs `roster\-server unlock`
+.PP
+On a person's machine it fetches a certificate instead (see
+.BR "PERSON CALLERS" );
+when that fetch fails, it exits with the fetch's code, 75 with
+.BR pickup 's
+own line while the Server is locked.
+.PP
+Usage errors of
+.BR allow ,
+with the hint, exit 2:
+.TP
+.BI "'" NAME "' is a Person Caller: give \-\-scope GROUPS"
+.TQ
+.BI "\-\-key " FILE " isn't one public key"
+.TQ
+.BI "'" NAME "' isn't a name (letters, digits, . _ \-)"
+.TQ
+.BI "\-\-key " FILE ": " ERROR
+.TQ
+.B allow needs NAME \-\-key FILE
+.TQ
+.B allow needs \-\-key FILE
+.TQ
+.BI "'" NAME "' is a Host: only a Person Caller has a pickup key"
+.TQ
+.B \-\-pickup must be a key of its own, not the \-\-key one
+.PP
+(and the same
+.BI \-\-key " FILE"
+errors for
+.BR \-\-pickup ).
+Other usage errors, with the hint, exit 2:
+.TP
+.B sign needs NAME KEY
+.TQ
+.B enroll needs HOST
+.TQ
+.BI "'" NAME "' isn't a Caller name (letters, digits, . _ \-)"
+.TQ
+.B revoke needs NAME or \-\-all
+.TQ
+.BI "missing argument for option '" OPTION '
+.TQ
+.BI "unexpected argument \(dq" ARG \(dq
+.TQ
+.BI "unexpected argument for option '" OPTION "': \(dq" VALUE \(dq
+.PP
+.B roster\-remote setup
+says, exit 1:
+.TP
+.BI "roster\-remote: no ssh host key from " SERVER " port " PORT
+.TQ
+.BI "roster\-remote: " DIR " is roster\-server enroll's (this account is a Host Caller's)"
+.PP
+and on a bad argument prints its usage line, exit 2.
+.PP
+The gate's refusals are one line, no hint:
+.TP
+.B refused: no Caller certificate
+.TQ
+.BI "refused: key id '" ID "' is not NAME/ACCOUNT"
+.TQ
+.BI "refused: '" NAME "' is not a Caller"
+.TQ
+.BI "refused: '" COMMAND "' is not allowed"
+.TQ
+.BI "refused: the gate takes only `" USAGE `
+.TQ
+.BI "refused: '" WORD "' is not in your Scope"
+.TQ
+.BI "refused: '" TARGET "' names no Host"
+.TQ
+.B refused: no Host in your Scope
+.TQ
+.B refused: \-\-sudo needs this Caller's sudo grant
+.TQ
+.B refused: web needs this Caller's web grant
+.TQ
+.BI "refused: " FLAG " @FILE would send the Server's files"
+.TQ
+.BI "refused: the Server is Host '" NAME "', " WHERE "; the gate runs nothing until an Admin takes it out"
+Exit 77.
+.TP
+.B refused: a pickup key only fetches the certificate
+.BR pickup ,
+given an ssh command; exit 77.
+.TP
+.B no certificate for this key
+.BR pickup ,
+for a key no Caller holds as its pickup key; exit 75.
+.TP
+.BI "malformed input: " WHY
+Exit 65.
+.I WHY
+is
+.B send one JSON list of strings, e.g. [\(dqls\(dq]
+(not JSON, not a list of strings, or empty),
+.BR "longer than 64 KiB" ,
+.B a control character in the command
+(in the command's name),
+.B a control character where none belongs
+(anywhere but a
+.I BODY
+or
+.IR CMD ),
+.B quoted arguments need the JSON form
+(a quote or backslash in an ssh command), or the JSON parser's own error.
+.TP
+.BI "policy " PATH ": " ERROR
+The policy is missing, not JSON, holds an unknown key, or a name that is
+not a name; exit 1.
+.TP
+.BI "roster: " ERROR
+.TQ
+.B roster ls \-\-json failed
+.TQ
+.BI "roster ls \-\-json: " ERROR
+.TQ
+.BI "" PROGRAM ": " ERROR
+roster, or a helper the gate runs
+.RB ( ssh\-keygen ", " ip ),
+can't start, fails, or prints what the gate can't read; exit 1.
+.SH ENVIRONMENT
+.TP
+.B SSH_USER_AUTH
+.TQ
+.B SSH_ORIGINAL_COMMAND
+Set by sshd for
+.BR gate :
+the accepted certificate, and the ssh command when stdin is empty; for
+.BR pickup :
+the accepted pickup key, and an ssh command it refuses.
+.TP
+.B ROSTER_SERVER_RUN
+The run dir, instead of
+.IR /run/user/UID/roster\-server ;
+for tests.
+.TP
+.B ROSTER_SERVER_USER
+The service user's name, instead of
+.BR roster\-server ;
+for tests.
+sshd never passes it from a Caller.
+.TP
+.B ROSTER_SERVER_HOST_KEYS
+The directory of the Server's sshd host keys
+.RI ( ssh_host_*_key.pub )
+that
+.B enroll
+pins, instead of
+.IR /etc/ssh ;
+for tests.
+.TP
+.B ROSTER_SERVER_TEST_PATH
+The PATH for what
+.B gate
+runs, instead of
+.BR /usr/local/bin:/usr/bin:/bin ;
+read only by a debug build, for tests.
+.SH FILES
+.TP
+.I ~/.config/roster\-server/policy.json
+The policy.
+.TP
+.I ~/.config/roster\-server/revoked.krl
+The revocation list, sshd's
+.BR RevokedKeys .
+sshd refuses every key while the file named there is missing, so the
+install makes an empty one
+.RB ( "ssh\-keygen \-k \-f" ).
+.TP
+.I ~/.config/roster\-server/principals
+Caller names, sshd's
+.BR AuthorizedPrincipalsFile ;
+written with the policy.
+.TP
+.I ~/.config/roster\-server/pickup_keys
+sshd's
+.B AuthorizedKeysFile
+for the service user: Person Callers' pickup keys, written only by
+roster\-server.
+.TP
+.I /etc/ssh/sshd_config.d/roster\-server.conf
+The sshd drop-in; see
+.BR INSTALL .
+.TP
+.I ~/.config/roster/roster.yml
+The Server's Inventory, the only one the gate runs roster on.
+.SH SEE ALSO
+.BR roster (1),
+.BR logger (1),
+.BR ssh\-keygen (1),
+.BR sshd (8),
+.BR sshd_config (5)
