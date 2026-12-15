@@ -104,8 +104,25 @@ It takes the Caller from the certificate sshd accepted (see
 .BR "CALLER IDENTITY" ),
 reads the command as one JSON list of strings on stdin, such as
 .B [\(dqls\(dq,\(dq\-\-json\(dq]
-(at most 64 KiB; nothing else is accepted), checks it against the
-Caller's entry in the policy, runs roster, and writes one log line.
+(at most 64 KiB), checks it against the Caller's entry in the policy,
+runs roster, and writes one log line.
+When stdin is empty and the ssh command is set
+.RB ( SSH_ORIGINAL_COMMAND ,
+as in
+.BR "ssh \-n SERVER ls \-\-json" ),
+that command is split at spaces, without a shell; it may hold no quote or
+backslash: anything quoted needs the JSON form.
+.IP
+While the Server is locked, or its day is over, the gate runs nothing
+(exit 75).
+It also runs nothing while the Server is itself a Host in a Mesh group or
+in any Caller's Scope: a Host named as this machine, or whose address is
+one of its addresses
+.RB ( "ip \-o addr" ;
+with a loopback address listed, every loopback address counts), its
+hostname,
+.B localhost
+or an unspecified address.
 .IP
 roster is the
 .B roster
@@ -117,13 +134,28 @@ from the service user's HOME, with only
 .B HOME
 and
 .B PATH=/usr/local/bin:/usr/bin:/bin
-in its environment: nothing the Caller or the session sets, such as
+in its environment, plus the run dir as
+.B XDG_RUNTIME_DIR
+(so askpass sockets and web sessions die with the CA): nothing the Caller
+or the session sets, such as
 .B ROSTER_CONFIG
 or
 .BR PATH ,
 reaches it.
 .IP
-Allowed so far:
+The gate never passes the Caller's arguments to roster as they came: it
+checks each against the command's own form below (each flag alone, as
+written, at most once: no
+.BI \-\-flag= VALUE\fR,\fP
+no
+.BR \-dBODY ),
+resolves every target to Hosts itself, and runs roster with an argv it
+builds from the Host names.
+A target resolves as roster resolves it: per comma-separated word, the
+Hosts of that name, else the Hosts of that group.
+If any Host a word reaches is outside the Caller's Scope, or a word
+reaches none, the whole command is refused.
+Allowed commands print roster's own output, JSON and exit codes:
 .RS
 .TP
 .BR "ls " [ \-\-json "] [" \fIFILTER\fP ]
@@ -137,12 +169,51 @@ matches as in roster; a Host outside the Scope is reported exactly as a
 Host that does not exist:
 .BI "roster: '" FILTER "' matched no Host name, group, type or product" ,
 exit 1.
+.TP
+.BR "check " [ \-\-json "] [" \fITARGET\fP ]
+roster's
+.BR check ;
+without
+.IR TARGET ,
+every Host in the Scope.
+.TP
+.BR "run " [ \-\-json "] [" \-\-sudo "] " \fITARGET\fP " \-\- " \fICMD\fP
+roster's
+.BR run ,
+Password Hosts included;
+.I CMD
+is everything after the first
+.BR \-\- .
+.B \-\-sudo
+needs the Caller's
+.B sudo
+grant.
+.TP
+.BR "web " [ \-k "] [" "\-d \fIBODY\fP" "] [" "\-H \fIHEADER\fP" "]... " "\fIHOST\fP [\fISERVICE\fP] \fIMETHOD PATH\fP"
+roster's
+.BR web ;
+needs the Caller's
+.B web
+grant.
+.I BODY
+reaches curl byte for byte; a
+.I BODY
+or
+.I HEADER
+starting with
+.B @
+(curl reads a file) is refused.
 .RE
 .IP
-Anything else, including
+Anything else is refused:
 .BR \-c ,
-.B \-\-long
-and every other command, is refused.
+any other flag or form, and every other command
+.RB ( add ", " sync ", " setup ", " vault ", " pick ", " ssh ,
+plugins, help).
+Control characters are malformed input, except tab, CR and newline in a
+.I BODY
+and in
+.IR CMD .
 .SH CALLER IDENTITY
 sshd's
 .B ExposeAuthInfo yes
@@ -177,7 +248,7 @@ of the service user, one JSON object:
 .nf
 {"callers": {
   "app\-dev": {"scope": ["dev"]},
-  "ops\-box": {"scope": ["all"]}
+  "ops\-box": {"scope": ["all"], "sudo": true, "web": true}
 }}
 .fi
 .RE
@@ -190,6 +261,20 @@ Callers by name, the certificate's key id
 The groups and Host names the Caller may act on;
 .B all
 is every Host.
+.TP
+.B sudo
+.B true
+lets the Caller use
+.BR "run \-\-sudo" ;
+default
+.BR false .
+.TP
+.B web
+.B true
+lets the Caller use
+.BR web ;
+default
+.BR false .
 .PP
 Names are letters, digits,
 .BR . ,
@@ -227,7 +312,14 @@ A field not known yet is
 .BR \- ;
 malformed input is never logged, only
 .BR cmd=\- .
-Command output never goes into the log.
+Command output never goes into the log, nor a
+.B web
+body or header: the value after
+.B \-d
+or
+.BR \-H ,
+and everything from an option the gate does not take on, is logged as
+.BR \(dq*\(dq .
 .SH OPTIONS
 .TP
 .BR \-h ", " \-\-help
@@ -253,7 +345,7 @@ Usage error: an unknown command or option.
 malformed input.
 .TP
 .B 75
-The Server is locked.
+The Server is locked (for the gate: or its day is over).
 .TP
 .B 77
 Refused: an Admin command run as another user, or a
@@ -298,16 +390,38 @@ The gate's refusals are one line, no hint:
 .TQ
 .BI "refused: '" COMMAND "' is not allowed"
 .TQ
-.BI "refused: ls takes \-\-json and one FILTER, not '" ARG '
+.BI "refused: the gate takes only `" USAGE `
+.TQ
+.BI "refused: '" WORD "' is not in your Scope"
+.TQ
+.BI "refused: '" TARGET "' names no Host"
+.TQ
+.B refused: no Host in your Scope
+.TQ
+.B refused: \-\-sudo needs this Caller's sudo grant
+.TQ
+.B refused: web needs this Caller's web grant
+.TQ
+.BI "refused: " FLAG " @FILE would send the Server's files"
+.TQ
+.BI "refused: the Server is Host '" NAME "', " WHERE "; the gate runs nothing until an Admin takes it out"
 Exit 77.
 .TP
 .BI "malformed input: " WHY
-Not one JSON list of strings, empty, or longer than 64 KiB; exit 65.
+Not one JSON list of strings, empty, longer than 64 KiB, a control
+character where none belongs, or a quote in an ssh command; exit 65.
 .TP
 .BI "policy " PATH ": " ERROR
 The policy is missing, not JSON, holds an unknown key, or a name that is
 not a name; exit 1.
 .SH ENVIRONMENT
+.TP
+.B SSH_USER_AUTH
+.TQ
+.B SSH_ORIGINAL_COMMAND
+Set by sshd for
+.BR gate :
+the accepted certificate, and the ssh command when stdin is empty.
 .TP
 .B ROSTER_SERVER_RUN
 The run dir, instead of
