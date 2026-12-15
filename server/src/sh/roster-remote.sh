@@ -4,6 +4,16 @@
 # shell on either side reads them), e.g. `roster-remote ls --json`. Exit
 # codes are roster's own; 75: the Server is locked or the certificate has
 # expired; 77: refused; 65: malformed. See roster-server(1).
+locked() {
+	echo "roster-remote: the Server is locked or this machine's certificate has expired: an Admin runs \`roster-server unlock\`" >&2
+	exit 75
+}
+# Locked or expired: no certificate, or past its end (ssh-keygen and date
+# both print local time, so the strings compare).
+to=$(ssh-keygen -Lf ~/.ssh/roster-server/id_ed25519-cert.pub 2>/dev/null | sed -n 's/^ *Valid: from .* to //p')
+if [ -z "$to" ] || expr "$(date +%Y-%m-%dT%H:%M:%S)" \> "$to" >/dev/null; then locked; fi
+log=$(mktemp) || exit 1
+trap 'rm -f "$log"' EXIT
 awk -- 'BEGIN {
 	s = "["
 	for (i = 1; i < ARGC; i++) {
@@ -20,4 +30,9 @@ awk -- 'BEGIN {
 		s = s (i > 1 ? "," : "") "\"" o "\""
 	}
 	print s "]"
-}' "$@" | ssh -T roster-server
+}' "$@" | ssh -E "$log" -T roster-server
+code=$?
+# sshd refuses the certificate once the day's CA is gone (locked).
+if [ "$code" = 255 ] && grep -q 'Permission denied' "$log"; then locked; fi
+cat "$log" >&2
+exit "$code"

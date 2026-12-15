@@ -61,25 +61,16 @@ pub fn command(parser: &mut lexopt::Parser) -> Result<(), String> {
     if let Some(why) = why {
         fail(1, format!("enroll: '{name}' {why}"));
     }
-    let user = host["user"].as_str().unwrap_or_default();
-    let accounts: Vec<&str> = match user {
-        "root" => vec!["root"],
-        _ => vec![user, "root"],
-    };
+    let accounts = accounts(host);
     if undo {
+        // revoke cleans an enrolled Host up itself, or queues it.
+        let enrolled = policy.callers.get(&name).is_some_and(Caller::enrolled);
         if policy.callers.contains_key(&name) {
             callers::revoke(&name);
         }
-        for account in &accounts {
-            let seen = visit(&name, account, &[("STEP", "read"), ("MAKE", "")]);
-            let (put, text) = settings(seen.settings.as_deref(), false);
-            visit(
-                &name,
-                account,
-                &[("STEP", "undo"), ("SETTINGS", put), ("C_settings", &text)],
-            );
+        if !enrolled {
+            crate::push::cleanup(&name);
         }
-        println!("roster-server: {name} is no Caller now: its files are gone from it");
         return Ok(());
     }
     if scope.is_empty() {
@@ -95,6 +86,9 @@ pub fn command(parser: &mut lexopt::Parser) -> Result<(), String> {
     };
     let md = roster_server_md(&name, &caller, &hosts);
     let (unlocked, mut from) = (authority::until().is_some(), String::new());
+    let visit = |n: &str, a: &str, v: &[(&str, &str)]| {
+        visit(n, a, v).unwrap_or_else(|e| fail(1, format!("enroll: {e}")))
+    };
     for account in &accounts {
         let mut seen = visit(&name, account, &[("STEP", "read"), ("MAKE", "1")]);
         if seen.public.as_ref().is_some_and(|k| revoked(k)) {
@@ -147,6 +141,7 @@ pub fn command(parser: &mut lexopt::Parser) -> Result<(), String> {
         caller.scope.join(","),
         accounts.join(", ")
     );
+    policy.cleanup.retain(|h| *h != name);
     policy.callers.insert(name, caller);
     callers::save(&policy);
     match unlocked {
@@ -156,9 +151,31 @@ pub fn command(parser: &mut lexopt::Parser) -> Result<(), String> {
     Ok(())
 }
 
+/// The accounts enroll sets up on HOST: its login and root, or root once.
+fn accounts(host: &Value) -> Vec<&str> {
+    match host["user"].as_str().unwrap_or_default() {
+        "root" => vec!["root"],
+        user => vec![user, "root"],
+    }
+}
+
+/// Remove what enroll wrote on Host NAME, for its login and root; Err
+/// says why it couldn't (unreachable, not in the Inventory).
+pub fn clean(name: &str) -> Result<(), String> {
+    let hosts = callers::hosts();
+    let host = hosts.iter().find(|h| h["name"] == name);
+    for account in accounts(host.ok_or(format!("{name}: not in the Inventory"))?) {
+        let seen = visit(name, account, &[("STEP", "read"), ("MAKE", "")])?;
+        let (put, text) = settings(seen.settings.as_deref(), false);
+        let vars = [("STEP", "undo"), ("SETTINGS", put), ("C_settings", &text)];
+        visit(name, account, &vars)?;
+    }
+    Ok(())
+}
+
 /// What the read step found for one account.
 #[derive(Default)]
-struct Seen {
+pub struct Seen {
     from: String,
     public: Option<String>,
     cert: Option<String>,
@@ -166,8 +183,9 @@ struct Seen {
 }
 
 /// Run the enroll script on HOST as ACCOUNT (root through `sudo -n`), with
-/// VARS set first, through `roster run --json`; what it read.
-fn visit(host: &str, account: &str, vars: &[(&str, &str)]) -> Seen {
+/// VARS set first, through `roster run --json`; what it read, or Err
+/// `HOST: ACCOUNT: LAST LINE OF ERROR`.
+pub fn visit(host: &str, account: &str, vars: &[(&str, &str)]) -> Result<Seen, String> {
     let mut script = format!("NAME={}\nACCOUNT={}\n", quote(host), quote(account));
     for (k, v) in vars {
         script += &format!("{k}={}\n", quote(v));
@@ -193,7 +211,7 @@ fn visit(host: &str, account: &str, vars: &[(&str, &str)]) -> Seen {
             .lines()
             .rfind(|l| !l.trim().is_empty())
             .unwrap_or("it failed");
-        fail(1, format!("enroll: {host}: {account}: {last}"));
+        return Err(format!("{host}: {account}: {last}"));
     }
     let text = ran["stdout"].as_str().unwrap_or_default();
     let (head, settings) = match text.split_once("settings\n") {
@@ -212,7 +230,7 @@ fn visit(host: &str, account: &str, vars: &[(&str, &str)]) -> Seen {
             _ => {}
         }
     }
-    seen
+    Ok(seen)
 }
 
 /// `s` single-quoted for sh.
@@ -267,7 +285,7 @@ fn current(seen: &Seen, name: &str, account: &str) -> bool {
 }
 
 /// Today's certificate for PUBLIC, as Caller NAME/ACCOUNT.
-fn sign(name: &str, account: &str, public: &str) -> String {
+pub fn sign(name: &str, account: &str, public: &str) -> String {
     let key = scratch(&format!("{account}.pub"), public);
     let cert = authority::sign(name, Some(account), &key).unwrap_or_else(|e| fail(1, e));
     let text = std::fs::read_to_string(&cert).unwrap_or_else(|e| fail(1, e));

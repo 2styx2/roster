@@ -157,6 +157,7 @@ fn unlock() {
         );
     }
     println!("roster-server: unlocked until {}", utc(until));
+    crate::push::all(None);
 }
 
 /// Make the day's CA in DIR, good until UNTIL; false if it can't.

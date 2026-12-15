@@ -152,6 +152,17 @@ const DOCUMENTED: &[&str] = &[
     "at request time",
     "docs/tutorial.md",
     ".BR roster (1)",
+    // push and cleanup
+    ".BI \"push \" HOST",
+    ".B cleanup",
+    "cleanup queued: ",
+    "\\(dqcleanup\\(dq",
+    ".BI \"pushed \" HOST \": certificates until \" TIME",
+    ".BI \"push: '\" HOST \"' isn't an enrolled Host\"",
+    ".BI \"push: \" HOST \": \" ACCOUNT \": \" WHY",
+    ".BI \"cleanup: \" HOST \": \" WHY \"; queued for the next push or unlock\"",
+    ".BI \"\" HOST \": enroll's files are gone from it\"",
+    "roster\\-remote: the Server is locked or this machine's certificate has expired",
 ];
 
 #[test]
