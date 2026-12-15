@@ -423,6 +423,8 @@ Each line enroll adds to a shared file is marked as roster-server's. It never to
 
 If the Server's sshd listens on a port other than 22, set `"port"` in `~/.config/roster-server/policy.json` before you enroll: the alias on each Host uses it.
 
+A Windows Host (`os: windows` in the Inventory) is enrolled the same way once you have put the Server's Box key on it by hand (`roster setup` skips Windows Hosts): enroll sets up only its login user, in Windows PowerShell, with `roster-remote.ps1`, a `roster-remote.cmd` launcher and a `roster-remote` for Git Bash in `~/.local/bin`, and a private key only that user can read.
+
 enroll refuses a Password Host, an unreviewed Host, the Server itself, and any Host on the never-enroll list: `never_enroll` in `~/.config/roster-server/policy.json`, for machines such as domain controllers, which may be targets but never Callers.
 
 Then, on `app-dev`, Claude (or you) runs:
@@ -440,7 +442,7 @@ The `--sudo` and web grants are off for every Caller until you give them. `--sud
 
 ### A Person Caller
 
-1. The person installs roster from a checkout (`make install` puts `roster-remote` beside it) and runs the one-time setup on their own machine (Linux or WSL; Windows comes later), with the Server's address:
+1. The person installs roster from a checkout (`make install` puts `roster-remote` beside it) and runs the one-time setup on their own machine (Linux or WSL), with the Server's address. On Windows, copy `server/src/win/roster-remote.ps1` and `roster-remote.cmd` from a checkout into a directory on PATH and run the same setup from cmd or PowerShell; it uses Windows' own OpenSSH:
 
    ```sh
    roster-remote setup pat 10.0.0.2

@@ -53,10 +53,12 @@ function got {
 	check ($b[0] -eq 0x5B) 'stdin starts with [ (UTF-8, no BOM)'
 	ConvertTo-Json -Compress -InputObject @([Text.Encoding]::UTF8.GetString($b) | ConvertFrom-Json)
 }
+# Strings alike, ordinal (-ceq would skip a BOM).
+function eq($x, $y) { [string]::Equals([string]$x, [string]$y) }
 function same($want, $what) {
-	$w = ConvertTo-Json -Compress -InputObject @($want)
+	$json = ConvertTo-Json -Compress -InputObject @($want)
 	$g = got
-	check ($g -ceq $w) "$what round-trips (got $g)"
+	check (eq $g $json) "$what round-trips (got $g)"
 }
 function xpub { Copy-Item "$W/pat.pub" "$W/x.pub"; "$W/x.pub" }
 function calls { @(Get-Content -ErrorAction Ignore "$W/calls").Count }
@@ -89,7 +91,7 @@ Set-Content "$W/empty" ''
 # --- enroll.ps1 over ssh, as roster-server sends it (roster run HOST -- CMD;
 # OpenSSH's default shell here is cmd): -EncodedCommand, pieces in a temp
 # file when the code is too long for cmd's line ---
-function enc($code) { 'powershell -NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code)) }
+function enc($code) { 'powershell -NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ProgressPreference = 'SilentlyContinue'`n$code")) }
 function lit($s) { "'" + ($s -replace "['‘’‚‛]", '$0$0') + "'" }
 function visit($vars) {
 	$code = (($vars.GetEnumerator() | ForEach-Object { "`$$($_.Key) = $(lit $_.Value)`n" }) -join '') + [IO.File]::ReadAllText("$src/enroll.ps1")
@@ -138,7 +140,7 @@ unchanged $applied 'enroll again: no file rewritten'
 # The enrolled Host's own roster-remote: Windows' ssh takes the alias (~ in
 # Include and IdentityFile), the key with its ACL, and the certificate.
 $out = & "$HOME\.local\bin\roster-remote.cmd" ls --json
-check ($LASTEXITCODE -eq 0 -and ($out -join "`n") -ceq '["ls","--json"]') "enrolled Host: roster-remote.cmd ls --json reaches the gate ($out)"
+check ($LASTEXITCODE -eq 0 -and (eq ($out -join "`n") '["ls","--json"]')) "enrolled Host: roster-remote.cmd ls --json reaches the gate ($out)"
 $null = visit ([ordered]@{ NAME = 'win-ci'; ACCOUNT = $user; STEP = 'cert'; C_cert = $apply.C_cert })
 $null = visit ([ordered]@{ NAME = 'win-ci'; ACCOUNT = $user; STEP = 'undo'; SETTINGS = 'drop' })
 unchanged $before 'enroll --undo: the profile as before'
@@ -162,8 +164,9 @@ Copy-Item "$D/id_ed25519.pub" "$W/pat.pub"
 $null = sign "$W/pat.pub" pat
 Add-Content $admin_keys "restrict,command=`"type $W\pat-cert.pub`" $(Get-Content "$D/pickup_ed25519.pub")"
 $out = & $rr ls --json
-check ($LASTEXITCODE -eq 0 -and ($out -join "`n") -ceq '["ls","--json"]') "a person fetches its certificate, then the request goes ($out)"
+check ($LASTEXITCODE -eq 0 -and (eq ($out -join "`n") '["ls","--json"]')) "a person fetches its certificate, then the request goes ($out)"
 check (Test-Path "$D/id_ed25519-cert.pub") 'the certificate is in place'
+same @('ls', '--json') 'roster-remote.cmd ls --json'
 
 # --- Tricky arguments from each shell ---
 $tricky = @('run', 'box-a', '--', 'echo', 'a b', "it's", 'say "hi"', '{"k": [1, "v"]}', 'back\slash\', "tab`tx", '%PATH%', '&|<>^', '$HOME', '*', '-d', '--json')
@@ -206,17 +209,17 @@ Remove-Item "$D/id_ed25519-cert.pub"
 Move-Item (sign (xpub) pat '-3h:-1h') "$D/id_ed25519-cert.pub" -Force
 $n = calls
 $null = & $rr ls 2>$err
-check ($LASTEXITCODE -eq 75 -and (Get-Content -Raw $err).Trim() -ceq $locked -and (calls) -eq $n) "expired: roster-remote's line, 75, no connection"
+check ($LASTEXITCODE -eq 75 -and (eq (Get-Content -Raw $err).Trim() $locked) -and (calls) -eq $n) "expired: roster-remote's line, 75, no connection"
 Remove-Item "$D/id_ed25519-cert.pub"
 $null = & $rr ls 2>$err
-check ($LASTEXITCODE -eq 75 -and (Get-Content -Raw $err).Trim() -ceq $locked) 'no certificate: the same'
+check ($LASTEXITCODE -eq 75 -and (eq (Get-Content -Raw $err).Trim() $locked)) 'no certificate: the same'
 # sshd refuses the certificate (another CA: the day's is gone): the same.
 Move-Item (sign (xpub) pat '-5m:+1h' "$W/ca2") "$D/id_ed25519-cert.pub" -Force
 $null = & $rr ls 2>$err
-check ($LASTEXITCODE -eq 75 -and (Get-Content -Raw $err).Trim() -ceq $locked) "sshd refused: roster-remote's line, 75"
+check ($LASTEXITCODE -eq 75 -and (eq (Get-Content -Raw $err).Trim() $locked)) "sshd refused: roster-remote's line, 75"
 # A person with an expired certificate fetches a new one.
 Move-Item "$W/pickup_ed25519" "$D/pickup_ed25519"
 Move-Item (sign (xpub) pat '-3h:-1h') "$D/id_ed25519-cert.pub" -Force
 $out = & $rr ls
-check ($LASTEXITCODE -eq 0 -and ($out -join "`n") -ceq '["ls"]') 'a person with an expired certificate fetches a new one'
+check ($LASTEXITCODE -eq 0 -and (eq ($out -join "`n") '["ls"]')) 'a person with an expired certificate fetches a new one'
 Write-Host 'all Windows checks passed'

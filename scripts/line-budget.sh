@@ -1,6 +1,6 @@
 #!/bin/sh
 # Report the source size against the line budget: non-blank, non-comment
-# lines of Rust (*.rs) and embedded shell scripts (*.sh). Tests live outside
+# lines of Rust (*.rs) and embedded scripts (*.sh, PowerShell's *.ps1). Tests live outside
 # src and don't count. With no DIR (as CI runs it, from the repo root), each
 # crate is reported against its own budget: roster's src, roster-server's
 # server/src. With a DIR, just that tree against $LINE_BUDGET. The budget is
@@ -10,9 +10,9 @@ set -eu
 
 report() { # NAME DIR BUDGET
 	rs=$(find "$2" -type f -name '*.rs' -exec cat {} + | grep -cvE '^[[:space:]]*(//|$)' || true)
-	sh=$(find "$2" -type f -name '*.sh' -exec cat {} + | grep -cvE '^[[:space:]]*(#|$)' || true)
+	sh=$(find "$2" -type f \( -name '*.sh' -o -name '*.ps1' \) -exec cat {} + | grep -cvE '^[[:space:]]*(#|$)' || true)
 	total=$((${rs:-0} + ${sh:-0}))
-	echo "line budget: $1: $total of $3 lines ($rs Rust, $sh shell)"
+	echo "line budget: $1: $total of $3 lines ($rs Rust, $sh scripts)"
 	if [ "$total" -gt "$3" ]; then
 		echo "$1 is over the line budget by $(($total - $3)): look for what can go"
 		# An annotation on the run, when it's GitHub Actions.
