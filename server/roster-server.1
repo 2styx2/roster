@@ -372,6 +372,20 @@ is a Person Caller's one key.
 .B revoke
 puts them in the revocation list.
 .PP
+And at the top level, beside
+.BR callers :
+.TP
+.B never_enroll
+Host names that may be targets but never Callers, such as domain
+controllers; default empty.
+.PP
+Every write of the policy also writes sshd's
+.B AuthorizedPrincipalsFile
+beside it,
+.IR principals ,
+one Caller name a line, so sshd itself refuses a certificate for a name
+the policy no longer has.
+.PP
 Names are letters, digits,
 .BR . ,
 .B _
@@ -416,6 +430,88 @@ or
 .BR \-H ,
 and everything from an option the gate does not take on, is logged as
 .BR \(dq*\(dq .
+.SH INSTALL
+From a roster checkout, as a user who may sudo:
+.PP
+.RS
+.B sh scripts/server\-install.sh
+.RE
+.PP
+makes the service user
+.B roster\-server
+(home
+.IR /var/lib/roster\-server ,
+shell
+.IR /bin/sh ,
+no password; lingering, so its run dir
+.I /run/user/UID
+exists for
+.BR unlock ;
+in the
+.B systemd\-journal
+group, so
+.B log
+can read the journal), installs roster and roster\-server with
+.B make install
+into
+.IR /usr/local ,
+and writes the service user's state: an empty policy
+.RB ( "{\(dqcallers\(dq: {}, \(dqnever_enroll\(dq: []}" ),
+empty
+.I principals
+and
+.I pickup_keys
+files and an empty revocation list.
+It then writes the sshd drop-in
+.I /etc/ssh/sshd_config.d/roster\-server.conf
+(from
+.IR server/sshd.conf ):
+one
+.B Match User roster\-server
+block, closed by
+.BR "Match all" ,
+so no other user and no other sshd setting changes.
+For the service user it trusts the day's CA
+.RB ( TrustedUserCAKeys
+.IR /run/user/UID/roster\-server/ca.pub ,
+absent while locked), takes Caller names from
+.IR principals ,
+refuses keys in
+.I revoked.krl
+.RB ( RevokedKeys ),
+accepts plain keys only from
+.I pickup_keys
+(Person Callers' pickup keys, which only roster\-server writes), signs in by
+public key only, sets
+.B ExposeAuthInfo yes
+for the gate, and turns off every kind of forwarding, X11, the pty, tunnels
+and
+.IR ~/.ssh/rc .
+Every key it accepts carries a forced command, so no shell and no
+subsystem (sftp) runs.
+The script keeps the drop-in only if
+.B sshd \-t
+takes it and
+.B sshd \-T
+shows it applied to the service user, with no
+.B AcceptEnv
+beyond locale and colour variables
+.RB ( HOME ,
+.B SSH_USER_AUTH
+and
+.B ROSTER_SERVER_*
+can never come from a Caller), then reloads sshd.
+Once the Inventory is in
+.IR ~/.config/roster/roster.yml ,
+a run also installs the Server's key on the Hosts with
+.BR "roster setup \-\-no\-mesh" .
+It is safe to run again, and ends with the next steps.
+.PP
+.B sh scripts/server\-install.sh \-\-undo
+removes it all: the Server's key from the Hosts
+.RB ( "roster setup \-\-undo \-\-no\-mesh" ,
+when there is an Inventory), the day's CA, the drop-in, the service user
+and its home, and both binaries and man pages.
 .SH OPTIONS
 .TP
 .BR \-h ", " \-\-help
@@ -569,6 +665,21 @@ The revocation list, sshd's
 sshd refuses every key while the file named there is missing, so the
 install makes an empty one
 .RB ( "ssh\-keygen \-k \-f" ).
+.TP
+.I ~/.config/roster\-server/principals
+Caller names, sshd's
+.BR AuthorizedPrincipalsFile ;
+written with the policy.
+.TP
+.I ~/.config/roster\-server/pickup_keys
+sshd's
+.B AuthorizedKeysFile
+for the service user: Person Callers' pickup keys, written only by
+roster\-server.
+.TP
+.I /etc/ssh/sshd_config.d/roster\-server.conf
+The sshd drop-in; see
+.BR INSTALL .
 .TP
 .I ~/.config/roster/roster.yml
 The Server's Inventory, the only one the gate runs roster on.

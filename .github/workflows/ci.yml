@@ -65,6 +65,79 @@ jobs:
           python-version: "3.12"
       - run: ROSTER_SIDE_BY_SIDE=1 cargo test --locked --test side_by_side -- --ignored
 
+  # roster-server against a real sshd: an unprivileged sshd on a localhost
+  # port with the install script's drop-in (server/tests/sshd.rs).
+  server-sshd:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get install -y -qq openssh-server
+      - run: cargo build --locked && ROSTER_SSHD_E2E=1 cargo test --locked --test sshd -- --ignored
+
+  # scripts/server-install.sh on a real machine (systemd, the system sshd),
+  # a Caller through it, then --undo: no other user and no other sshd
+  # setting changes.
+  server-install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: sshd running
+        run: |
+          sudo apt-get install -y -qq openssh-server
+          sudo systemctl start ssh
+      - name: snapshot of the system's sshd and users
+        run: |
+          snap() {
+            sudo sshd -T -C "user=$USER,host=localhost,addr=127.0.0.1"
+            sudo find /etc/ssh -type f ! -name roster-server.conf -exec sha256sum {} + | sort
+            grep -v '^roster-server:' /etc/passwd
+            grep -v '^roster-server:' /etc/group | sed 's/,roster-server//; s/:roster-server$/:/'
+          }
+          declare -f snap >"$RUNNER_TEMP/snap.sh"
+          snap >"$RUNNER_TEMP/before"
+      - name: install, twice (a rerun changes nothing)
+        run: |
+          sh scripts/server-install.sh
+          sh scripts/server-install.sh >/dev/null
+          . "$RUNNER_TEMP/snap.sh"; snap | diff "$RUNNER_TEMP/before" -
+      - name: a Caller through the system sshd
+        run: |
+          u=roster-server h=/var/lib/roster-server
+          test -d "/run/user/$(id -u $u)"     # linger
+          sudo install -d -o $u "$h/fakes"
+          sudo install -m 755 tests/fakes/bw tests/fakes/keyctl "$h/fakes/"
+          svc() {
+            sudo runuser -u $u -- env -C $h HOME=$h PATH=$h/fakes:/usr/local/bin:/usr/bin:/bin \
+              FAKE_BW_ITEMS='{"object":"item","name":"x"}' BW_PASSWORD=master-made-up-41c9 "$@"
+          }
+          printf 'groups:\n  dev:\n    hosts:\n      box-a: {ip: 10.0.0.5, user: admin}\n  hv:\n    hosts:\n      esx-02: {ip: 10.0.0.12, user: root}\n' |
+            svc tee $h/.config/roster/roster.yml >/dev/null
+          svc roster-server unlock
+          ssh-keygen -q -t ed25519 -N "" -f "$RUNNER_TEMP/k"
+          cp "$RUNNER_TEMP/k.pub" /tmp/k.pub
+          svc roster-server allow pat --key /tmp/k.pub --scope dev
+          cp /tmp/k-cert.pub "$RUNNER_TEMP/k-cert.pub"
+          s="ssh -F /dev/null -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -i $RUNNER_TEMP/k $u@127.0.0.1"
+          out=$(echo '["ls"]' | $s)
+          echo "$out"
+          echo "$out" | grep -q box-a
+          ! echo "$out" | grep -q esx-02 || exit 1
+          echo '["ls"]' | $s -tt 2>&1 | grep 'PTY allocation request failed'
+          sleep 1; svc roster-server log pat | grep 'caller=pat'   # journal access
+          svc roster-server lock
+          ! echo '["ls"]' | $s || exit 1   # locked: refused
+          svc rm $h/.config/roster/roster.yml   # no real Hosts to undo setup on
+      - name: undo leaves no trace
+        run: |
+          sh scripts/server-install.sh --undo
+          ! id roster-server || exit 1
+          test ! -e /var/lib/roster-server
+          test ! -e /etc/ssh/sshd_config.d/roster-server.conf
+          test -z "$(find /usr/local -name 'roster*')"
+          . "$RUNNER_TEMP/snap.sh"; snap | diff "$RUNNER_TEMP/before" -
+
   deny:
     runs-on: ubuntu-latest
     steps:
