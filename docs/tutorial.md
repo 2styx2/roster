@@ -407,7 +407,7 @@ Unlock pushes a fresh certificate to every Host Caller and lists the Hosts it co
 ### Enroll a Host Caller
 
 ```sh
-roster-server enroll app-dev                         # Scope: app-dev's own group
+roster-server enroll app-dev                         # Scope: app-dev's own group (a group `all`, or one named as a Host, needs --scope)
 roster-server enroll app-dev --scope dev,box-a       # groups and Hosts, comma-separated
 roster-server enroll app-dev --scope dev --sudo      # may also run commands as root
 ```

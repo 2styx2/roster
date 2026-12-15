@@ -84,7 +84,7 @@ pub fn command(parser: &mut lexopt::Parser) -> Result<(), String> {
         return Ok(());
     }
     if scope.is_empty() {
-        scope.push(host["group"].as_str().unwrap_or_default().to_string());
+        scope.push(callers::own_group("enroll", host, &hosts));
     }
     let old = policy.callers.get(&name);
     let mut caller = Caller {

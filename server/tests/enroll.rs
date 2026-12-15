@@ -437,6 +437,33 @@ fn refused_with_one_line() {
     assert_eq!(policy(&s)["callers"], serde_json::json!({}));
 }
 
+/// Groups whose name would reach past their own Hosts: `all`, and a group
+/// named as a Host (box-b's name reaches box-b too).
+const WIDE: &str = "  all:\n    hosts:\n      wide-1: {ip: 10.0.0.71, user: admin}\n  \
+                    box-b:\n    hosts:\n      odd-1: {ip: 10.0.0.72, user: admin}\n";
+
+#[test]
+fn a_host_whose_group_reaches_further_needs_an_explicit_scope() {
+    let s = server("server-enroll-wide");
+    s.write(".config/roster/roster.yml", &format!("{INVENTORY}{WIDE}"));
+    for (name, group) in [("wide-1", "all"), ("odd-1", "box-b")] {
+        let h = host(&s, name);
+        let out = s.server(&["enroll", name]);
+        assert_eq!(out.code, 1, "{name}: {}", out.stderr);
+        assert_eq!(
+            out.stderr,
+            format!(
+                "roster-server: enroll: '{name}' is in group '{group}', which reaches more than its own Hosts: give --scope\n"
+            )
+        );
+        assert!(!h.join(".ssh/roster-server").exists());
+        assert!(policy(&s)["callers"].get(name).is_none());
+        // Given on purpose, it is the Admin's call.
+        let out = s.server(&["enroll", name, "--scope", group]);
+        assert_eq!(out.code, 0, "{name}: {}", out.stderr);
+    }
+}
+
 #[test]
 fn roster_server_md_lists_only_the_scope_and_the_rules_and_locked_means_no_certificate() {
     let s = server("server-enroll-md");

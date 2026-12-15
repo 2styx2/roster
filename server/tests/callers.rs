@@ -148,6 +148,30 @@ fn allow_makes_a_person_caller_with_todays_certificate() {
 }
 
 #[test]
+fn a_host_whose_group_reaches_further_needs_an_explicit_scope() {
+    let (s, _) = sandbox("server-callers-wide");
+    s.write(
+        ".config/roster/roster.yml",
+        &format!(
+            "{INVENTORY}  all:\n    hosts:\n      wide-1: {{ip: 10.0.0.71, user: admin}}\n  \
+             box-a:\n    hosts:\n      odd-1: {{ip: 10.0.0.72, user: admin}}\n"
+        ),
+    );
+    let k = key(&s, "k1");
+    for (name, group) in [("wide-1", "all"), ("odd-1", "box-a")] {
+        let out = s.server(&["allow", name, "--key", &k]);
+        assert_eq!(out.code, 1, "{name}: {}", out.stderr);
+        assert_eq!(
+            out.stderr,
+            format!(
+                "roster-server: allow: '{name}' is in group '{group}', which reaches more than its own Hosts: give --scope\n"
+            )
+        );
+        assert!(policy(&s)["callers"].get(name).is_none());
+    }
+}
+
+#[test]
 fn scope_defaults_to_a_hosts_group_and_a_person_must_give_one() {
     let (s, _) = sandbox("server-callers-scope");
     let k = key(&s, "k1");

@@ -125,7 +125,10 @@ none, and the line says so).
 is a Host Caller when it is a Host in the Inventory, else a Person Caller.
 .B \-\-scope
 (comma-separated or repeated) gives the groups and Host names it may act on;
-a Host Caller without it gets its own group and nothing wider, a Person
+a Host Caller without it gets its own group and nothing wider (refused,
+exit 1, when the group reaches more than its own Hosts:
+.BR all ,
+no group, or a group named as a Host), a Person
 Caller must have it, and
 .B all
 (every Host) is only ever what was given.
@@ -253,7 +256,9 @@ and one sentence in auto mode's allow list (after
 .IP
 A Host Caller's Scope is its own group unless
 .B \-\-scope
-gives one;
+gives one (a group that reaches more than its own Hosts is refused, as
+for
+.BR allow );
 .B \-\-sudo
 grants
 .BR "run \-\-sudo" ;
@@ -1076,6 +1081,13 @@ On a person's machine it fetches a certificate instead (see
 when that fetch fails, it exits with the fetch's code, 75 with
 .BR pickup 's
 own line while the Server is locked.
+.TP
+.BI "allow: '" HOST "' is in group '" GROUP "', which reaches more than its own Hosts: give \-\-scope"
+.TQ
+.BI "enroll: '" HOST "' is in group '" GROUP "', which reaches more than its own Hosts: give \-\-scope"
+Exit 1: the Host's group is
+.BR all ,
+none, or also a Host's name, so it would reach past its group.
 .PP
 Usage errors of
 .BR allow ,

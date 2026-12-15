@@ -95,10 +95,21 @@ pub fn hosts() -> Vec<serde_json::Value> {
     doc["hosts"].as_array().cloned().unwrap_or_default()
 }
 
-/// The group of Host NAME in the Inventory, if NAME is a Host.
-fn host_group(name: &str) -> Option<String> {
-    let host = hosts().into_iter().find(|h| h["name"] == name)?;
-    Some(host["group"].as_str().unwrap_or_default().to_string())
+/// A Host Caller's Scope when none is given: its own group. Refused (for
+/// CMD) when that reaches more than the group's Hosts: `all`, no group, or
+/// a group named as a Host.
+pub fn own_group(cmd: &str, host: &serde_json::Value, hosts: &[serde_json::Value]) -> String {
+    let group = host["group"].as_str().unwrap_or_default();
+    if group == "all" || !policy::is_name(group) || hosts.iter().any(|h| h["name"] == group) {
+        fail(
+            1,
+            format!(
+                "{cmd}: '{}' is in group '{group}', which reaches more than its own Hosts: give --scope",
+                host["name"].as_str().unwrap_or_default()
+            ),
+        );
+    }
+    group.into()
 }
 
 /// Whether ssh-keygen finds the key in FILE in the revocation list.
@@ -177,10 +188,11 @@ fn allow(
     if pickup.as_ref() == Some(&key) {
         return Err("--pickup must be a key of its own, not the --key one".into());
     }
-    let kind = match host_group(name) {
-        Some(group) => {
-            if scope.is_empty() && group != "all" {
-                scope.push(group);
+    let hosts = hosts();
+    let kind = match hosts.iter().find(|h| h["name"] == name) {
+        Some(host) => {
+            if scope.is_empty() {
+                scope.push(own_group("allow", host, &hosts));
             }
             Kind::Host
         }
