@@ -121,9 +121,9 @@ for want in "trustedusercakeys $run/ca.pub" "authorizedprincipalsfile $state/pri
 	printf '%s\n' "$got" | grep -qxF "$want" || bad="$bad, $want"
 done
 # A Caller may set no variable the gate reads (HOME, SSH_USER_AUTH,
-# ROSTER_SERVER_*): only locale ones may pass.
+# ROSTER_SERVER_*): only locale and colour ones may pass.
 env=$(printf '%s\n' "$got" | awk '$1 == "acceptenv" { $1 = ""; print }' | tr ' ' '\n' |
-	grep -Ev '^(|LANG|LANGUAGE|LC_[A-Z_]+|LC_\*|XMODIFIERS|COLORTERM)$' | tr '\n' ' ')
+	grep -Ev '^(|LANG|LANGUAGE|LC_[A-Z_]+|LC_\*|XMODIFIERS|COLORTERM|NO_COLOR)$' | tr '\n' ' ')
 [ -z "$env" ] || bad="$bad, AcceptEnv $env"
 if [ -n "$bad" ]; then
 	as_root rm -f "$conf"
