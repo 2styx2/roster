@@ -11,6 +11,13 @@ roster\-server \- share roster from one Server
 .B roster\-server sign
 .I NAME KEY
 .br
+.B roster\-server enroll
+.I HOST
+.RB [ \-\-scope
+.IR S ,...]
+.RB [ \-\-sudo ]
+.RB [ \-\-undo ]
+.br
 .B roster\-server
 .B version
 .br
@@ -31,7 +38,7 @@ It talks to roster only by running it.
 roster and roster\-server are built from the same workspace and released
 from the same tag, so they print the same version.
 .SH COMMANDS
-.BR unlock ", " lock ", " status ", " sign ", " allow ", " revoke ", " ls " and " log
+.BR unlock ", " lock ", " status ", " sign ", " allow ", " revoke ", " enroll ", " ls " and " log
 are Admin commands: they run only as the service user,
 .BR roster\-server ,
 for example
@@ -133,6 +140,112 @@ The vault stays unlocked, so certificates are reissued (\fBallow\fP,
 \fBsign\fP) without the master password.
 While the Server is locked there is nothing to destroy and it stays locked.
 .TP
+.TP
+.BI "enroll " HOST "\fR [\fP\-\-scope \fIS\fP,...\fR] [\fP\-\-sudo\fR]\fP"
+Make the Linux Host
+.I HOST
+a Host Caller named
+.IR HOST ,
+over the Server's own ssh access: enroll runs
+.B roster run
+.I HOST
+with a POSIX sh script, as the Server's Box key, once as the Host's ssh
+login and once as root (through
+.BR "sudo \-n" ;
+a login that is root is set up once).
+For each account it makes a Caller key on the Host
+.RI ( ~/.ssh/roster\-server/id_ed25519 ,
+comment
+.IB roster\-server: HOST / ACCOUNT\fR);
+the private key never leaves the Host: only the public key comes back, the
+policy keeps it under
+.B keys
+by account, and only the certificate goes out
+.RI ( id_ed25519\-cert.pub ,
+key id
+.IB HOST / ACCOUNT\fR,
+principal
+.IR HOST ;
+none while the Server is locked, and the line says so).
+It also writes, in each account's home:
+.RS
+.TP
+.I ~/.ssh/roster\-server/config
+the alias
+.B roster\-server
+for the Server: its address as the Host sees the Server's connection
+.RB ( SSH_CONNECTION ),
+the policy's
+.B port
+(22), the service user, the Caller key and certificate, no forwarding, no
+terminal.
+.TP
+.I ~/.ssh/roster\-server/known_hosts
+the Server's sshd host keys (from
+.IR /etc/ssh ),
+pinned under the alias with strict checking.
+.TP
+.I ~/.ssh/config
+two lines on top, the mark
+.B "# roster\-server: the Server's ssh alias (roster\-server enroll adds and removes these two lines)"
+and
+.BR "Include ~/.ssh/roster\-server/config" .
+.TP
+.I ~/.local/bin/roster\-remote
+the client: it sends its arguments as one JSON list on stdin to the alias,
+with no ssh command, and exits with what comes back.
+On a Host that has roster,
+.B roster remote ...
+runs it as a plugin.
+.TP
+.I ~/.claude/ROSTER\-SERVER.md
+for Claude: how to use
+.BR roster\-remote ,
+the rules (never ask for addresses or passwords, GET is fine, ask before
+changing anything), the exit codes, and only the Hosts in the Caller's
+Scope (more than 60: a line on how to list them).
+.TP
+.I ~/.claude/CLAUDE.md
+two lines on top, the mark
+.B "<!\-\- roster\-server: roster\-server enroll adds and removes these two lines \-\->"
+and the import
+.BR @~/.claude/ROSTER\-SERVER.md .
+.TP
+.I ~/.claude/settings.json
+the allow rules
+.B Bash(roster\-remote:*)
+and
+.BR "Bash(roster remote:*)" ,
+and one sentence in auto mode's allow list (after
+.BR $defaults ).
+.RE
+.IP
+A Host Caller's Scope is its own group unless
+.B \-\-scope
+gives one;
+.B \-\-sudo
+grants
+.BR "run \-\-sudo" ;
+a
+.B web
+grant stays as it was.
+A Caller key in the revocation list is replaced with a new one, and a key
+the Caller held before and no longer holds goes into it.
+Running enroll again changes only what is out of date: a file is rewritten
+only when it changes, and the certificate only when it isn't today's.
+Lines and files written by roster or by the Mesh are never changed, and
+their marks are never matched.
+enroll refuses, with one line, a Host on the never-enroll list, a Password
+Host, an unreviewed Host, a Windows Host (not supported yet) and the Server
+itself.
+.TP
+.BI "enroll " HOST " \-\-undo"
+Take the Host back: its keys go into the revocation list and it leaves the
+policy, as
+.B revoke
+does; then, for the login and root, the two marked lines, the rules and
+roster\-server's own files are removed, and the directories enroll made if
+they are empty, so the Host is as it was before enroll.
 .BR ls " [" \-\-json ]
 List the Callers, one per line:
 .IR "NAME KIND SCOPE FLAGS CERTIFICATE" ,
@@ -371,6 +484,14 @@ by account;
 is a Person Caller's one key.
 .B revoke
 puts them in the revocation list.
+.TP
+.B never_enroll
+Host names
+.B enroll
+refuses: targets, never Callers (domain controllers, say).
+.TP
+.B port
+The port of the Server's sshd that enrolled Hosts connect to; default 22.
 .PP
 And at the top level, beside
 .BR callers :
@@ -573,7 +694,7 @@ Exit 75.
 .TQ
 .BI "allow: the key in " FILE " is revoked: ask for a new one"
 .TQ
-.B allow: can't read the Inventory with `roster ls \-\-json`
+.B can't read the Inventory with `roster ls \-\-json`
 .TQ
 .BI "revoke: '" NAME "' is not a Caller"
 .TQ
@@ -582,6 +703,26 @@ Exit 75.
 .B revoke \-\-all: every certificate is dead, but no new CA could be made: run `roster\-server unlock`
 .TQ
 .B log: journalctl \-t roster\-server failed
+.TQ
+.BI "enroll: '" HOST "' isn't a Host in the Inventory"
+.TQ
+.BI "enroll: '" HOST "' is on the never\-enroll list"
+.TQ
+.BI "enroll: '" HOST "' is a Password Host: Callers need its key access"
+.TQ
+.BI "enroll: '" HOST "' is unreviewed: review it in roster.yml first"
+.TQ
+.BI "enroll: '" HOST "' is a Windows Host: not supported yet"
+.TQ
+.BI "enroll: '" HOST "' is the Server itself"
+.TQ
+.BI "enroll: " HOST " didn't say where the Server's connection comes from (SSH_CONNECTION)"
+.TQ
+.BI "enroll: no sshd host key in " DIR
+.TQ
+.BI "enroll: " HOST ": " ACCOUNT ": " WHY
+The last is the script failing on the Host (for root: sudo asks for a
+password there); rerunning finishes it.
 Exit 1.
 .PP
 Usage errors of
@@ -647,6 +788,15 @@ The service user's name, instead of
 .BR roster\-server ;
 for tests.
 sshd never passes it from a Caller.
+.TP
+.B ROSTER_SERVER_HOST_KEYS
+The directory of the Server's sshd host keys
+.RI ( ssh_host_*_key.pub )
+that
+.B enroll
+pins, instead of
+.IR /etc/ssh ;
+for tests.
 .TP
 .B ROSTER_SERVER_TEST_PATH
 The PATH for what

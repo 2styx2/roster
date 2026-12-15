@@ -62,21 +62,21 @@ pub fn command(cmd: &str, parser: &mut lexopt::Parser) -> Result<(), String> {
     Ok(())
 }
 
-fn load() -> policy::Policy {
+pub fn load() -> policy::Policy {
     policy::load().unwrap_or_else(|e| match std::fs::exists(policy::path()) {
         Ok(false) => policy::Policy::default(),
         _ => fail(1, e),
     })
 }
 
-fn save(policy: &policy::Policy) {
+pub fn save(policy: &policy::Policy) {
     if let Err(e) = policy::save(policy) {
         fail(1, e)
     }
 }
 
-/// The group of Host NAME in the Inventory, if NAME is a Host.
-fn host_group(name: &str) -> Option<String> {
+/// Every Host, from `roster ls --json` on the service user's Inventory.
+pub fn hosts() -> Vec<serde_json::Value> {
     let exe = std::env::current_exe().unwrap_or_default();
     let inventory = crate::gate::home().join(".config/roster/roster.yml");
     let out = Command::new(exe.with_file_name("roster"))
@@ -87,15 +87,19 @@ fn host_group(name: &str) -> Option<String> {
         .output();
     let doc: serde_json::Value = match out {
         Ok(o) if o.status.success() => serde_json::from_slice(&o.stdout).unwrap_or_default(),
-        _ => fail(1, "allow: can't read the Inventory with `roster ls --json`"),
+        _ => fail(1, "can't read the Inventory with `roster ls --json`"),
     };
-    let hosts = doc["hosts"].as_array().cloned().unwrap_or_default();
-    let host = hosts.iter().find(|h| h["name"] == name)?;
+    doc["hosts"].as_array().cloned().unwrap_or_default()
+}
+
+/// The group of Host NAME in the Inventory, if NAME is a Host.
+fn host_group(name: &str) -> Option<String> {
+    let host = hosts().into_iter().find(|h| h["name"] == name)?;
     Some(host["group"].as_str().unwrap_or_default().to_string())
 }
 
 /// Whether ssh-keygen finds the key in FILE in the revocation list.
-fn revoked(file: &Path) -> bool {
+pub fn revoked(file: &Path) -> bool {
     let krl = krl();
     krl.exists()
         && Command::new("ssh-keygen")
@@ -107,7 +111,7 @@ fn revoked(file: &Path) -> bool {
 }
 
 /// Add KEYS (`TYPE BASE64` lines) to the revocation list, making it if new.
-fn revoke_keys(keys: &[&String]) {
+pub fn revoke_keys(keys: &[&String]) {
     let krl = krl();
     let _ = std::fs::create_dir_all(krl.parent().unwrap());
     let mut cmd = Command::new("ssh-keygen");
@@ -194,11 +198,11 @@ fn allow(name: &str, file: &Path, mut scope: Vec<String>, sudo: bool) -> Result<
         return Ok(());
     }
     println!("{line}");
-    println!("{}", authority::sign(name, file)?.display());
+    println!("{}", authority::sign(name, None, file)?.display());
     Ok(())
 }
 
-fn revoke(name: &str) {
+pub fn revoke(name: &str) {
     let mut policy = load();
     let Some(caller) = policy.callers.remove(name) else {
         fail(1, format!("revoke: '{name}' is not a Caller"));

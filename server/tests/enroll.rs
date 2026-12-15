@@ -1,0 +1,583 @@
+//! `roster-server enroll HOST` and `--undo`: the Server drives fake Hosts
+//! (`$FAKE_HOSTS/NAME` is Host NAME's HOME, root's is its `.fakeroot`)
+//! through the real roster it runs, as its Box key; real ssh-keygen makes
+//! the Caller keys on the Host and signs them with the day's CA.
+#[path = "../../tests/common/mod.rs"]
+mod common;
+use common::{Out, Sandbox, bin, root};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const INVENTORY: &str = "\
+box_name: srv-1
+groups:
+  dev:
+    hosts:
+      app-dev: {ip: 10.0.0.5, user: admin}
+      box-b:
+        ip: 10.0.0.6
+        user: ops
+        title: Box B
+        services:
+          api: {port: 8443, user: ops, auth: bw:api-b}
+  ops:
+    hosts:
+      ops-01: {ip: 10.0.0.30, user: admin, title: Ops One}
+      dc-01: {ip: 10.0.0.31, user: admin}
+  net:
+    hosts:
+      sw-01: {ip: 10.0.0.9, user: netops, enroll: false, auth: bw:sw-01}
+      new-01: {ip: 10.0.0.40, user: admin, reviewed: false}
+      win-01: {ip: 10.0.0.41, user: admin, os: windows}
+      srv-1: {ip: 192.0.2.10, user: admin}
+";
+
+const BOX_LINE: &str = "ssh-ed25519 AAAAbox-srv-1 roster-managed:srv-1\n";
+const HOST_KEY: &str =
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeServerHostKeyMadeUp00000000000 root@srv-1\n";
+const SSH_MARK: &str = "# roster-server: the Server's ssh alias (roster-server enroll adds and removes these two lines)";
+const MD_MARK: &str =
+    "<!-- roster-server: roster-server enroll adds and removes these two lines -->";
+
+fn me() -> String {
+    let out = Command::new("id").arg("-un").output().unwrap();
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+fn read(path: impl AsRef<Path>) -> String {
+    std::fs::read_to_string(path).unwrap_or_default()
+}
+
+fn mode(path: impl AsRef<Path>) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+/// The Server's service user: the Inventory, a policy with a never-enroll
+/// list, its Box key (which every fake Host takes), sshd's host key, and a
+/// PATH of the fake ssh, sudo and getent, the built roster, then the real
+/// ssh-keygen. `SSH_CONNECTION` is what a Host's sshd would tell it.
+fn server(name: &str) -> Sandbox {
+    let mut s = Sandbox::new(name);
+    s.write(".config/roster/roster.yml", INVENTORY);
+    s.write(
+        ".config/roster-server/policy.json",
+        r#"{"callers": {}, "never_enroll": ["dc-01"]}"#,
+    );
+    s.write(".ssh/roster_ed25519", "FAKE PRIVATE KEY\n");
+    s.write(".ssh/roster_ed25519.pub", BOX_LINE);
+    s.write("sshd/ssh_host_ed25519_key.pub", HOST_KEY);
+    let bin = s.home.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for fake in ["ssh", "sudo", "getent", "bw", "keyctl"] {
+        let from = root().join("tests/fakes").join(fake);
+        std::os::unix::fs::symlink(from, bin.join(fake)).unwrap();
+    }
+    let built = common::bin("roster");
+    let path = format!(
+        "{}:{}:/usr/bin:/bin",
+        bin.display(),
+        built.parent().unwrap().display()
+    );
+    let run = PathBuf::from("/dev/shm").join(format!("roster-t-{name}"));
+    let _ = std::fs::remove_dir_all(&run);
+    let hosts = s.home.join("hosts");
+    std::fs::create_dir_all(&hosts).unwrap();
+    s.set_env("PATH", &path);
+    s.set_env("TZ", "UTC");
+    s.set_env("FAKE_HOSTS", hosts.to_str().unwrap());
+    s.set_env("FAKE_SUDO_NOPASSWD", "1");
+    s.set_env("SSH_CONNECTION", "10.0.0.2 51022 10.0.0.5 22");
+    s.set_env("ROSTER_SERVER_RUN", run.to_str().unwrap());
+    s.set_env("ROSTER_SERVER_USER", &me());
+    s.set_env(
+        "ROSTER_SERVER_HOST_KEYS",
+        s.home.join("sshd").to_str().unwrap(),
+    );
+    let fakes = root().join("server/tests/fakes");
+    s.set_env(
+        "ROSTER_SERVER_TEST_PATH",
+        &format!("{}:{}:/usr/bin:/bin", bin.display(), fakes.display()),
+    );
+    s.set_env("FAKE_BW_ITEMS", r#"{"object":"item","name":"x"}"#);
+    s.set_env("BW_PASSWORD", "master-made-up-41c9");
+    s
+}
+
+fn unlocked(name: &str) -> Sandbox {
+    let s = server(name);
+    let out = s.server(&["unlock"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    s
+}
+
+/// A fake Host that is up and takes the Server's Box key; its HOME.
+fn host(s: &Sandbox, name: &str) -> PathBuf {
+    let keys = s.write(&format!("hosts/{name}/.ssh/authorized_keys"), BOX_LINE);
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(keys, std::fs::Permissions::from_mode(0o600)).unwrap();
+    std::fs::create_dir_all(s.home.join(format!("hosts/{name}/.fakeroot"))).unwrap();
+    let ip = INVENTORY
+        .split(&format!("{name}: {{ip: "))
+        .nth(1)
+        .map_or("10.0.0.6", |r| &r[..r.find(',').unwrap()]);
+    s.write(&format!("hosts/{name}/ip"), ip);
+    s.home.join("hosts").join(name)
+}
+
+/// Every file under `dir` with its contents (fake sudo's log aside).
+fn snapshot(dir: &Path) -> Vec<(PathBuf, String)> {
+    fn walk(top: &Path, dir: &Path, out: &mut Vec<(PathBuf, String)>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                walk(top, &p, out);
+            } else if !p.ends_with("sudo.log") {
+                out.push((p.strip_prefix(top).unwrap().to_path_buf(), read(&p)));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out.sort();
+    out
+}
+
+/// Two snapshots alike; else the paths that differ.
+fn same(now: &[(PathBuf, String)], was: &[(PathBuf, String)]) {
+    let diff: Vec<_> = (now.iter().filter(|f| !was.contains(f)))
+        .chain(was.iter().filter(|f| !now.contains(f)))
+        .map(|(p, _)| p.display().to_string())
+        .collect();
+    assert!(diff.is_empty(), "changed: {diff:?}");
+}
+
+fn names(snap: &[(PathBuf, String)], under: &str) -> Vec<String> {
+    snap.iter()
+        .filter_map(|(p, _)| p.strip_prefix(under).ok())
+        .map(|p| p.display().to_string())
+        .collect()
+}
+
+fn keygen(args: &[&str]) -> String {
+    let out = Command::new("/usr/bin/ssh-keygen")
+        .args(args)
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn policy(s: &Sandbox) -> serde_json::Value {
+    serde_json::from_str(&read(s.home.join(".config/roster-server/policy.json"))).unwrap()
+}
+
+/// The files enroll writes in one account's HOME, by path from there.
+const FILES: [&str; 9] = [
+    ".claude/CLAUDE.md",
+    ".claude/ROSTER-SERVER.md",
+    ".claude/settings.json",
+    ".local/bin/roster-remote",
+    ".ssh/config",
+    ".ssh/roster-server/config",
+    ".ssh/roster-server/id_ed25519",
+    ".ssh/roster-server/id_ed25519-cert.pub",
+    ".ssh/roster-server/id_ed25519.pub",
+];
+
+#[test]
+fn enroll_writes_exactly_its_files_for_the_login_and_root_and_undo_takes_them_back() {
+    let s = unlocked("server-enroll-plain");
+    let h = host(&s, "app-dev");
+    let before = snapshot(&h);
+    let out = s.server(&["enroll", "app-dev"]);
+    assert_eq!(out.code, 0, "{}\n{}", out.stdout, out.stderr);
+    assert_eq!(
+        out.stdout,
+        "enrolled app-dev: host, scope dev; accounts admin, root\n"
+    );
+    let after = snapshot(&h);
+    let mut want: Vec<String> = FILES.iter().map(|f| f.to_string()).collect();
+    want.push(".ssh/authorized_keys".into());
+    want.push("ip".into());
+    want.push(".ssh/roster-server/known_hosts".into());
+    want.sort();
+    let login: Vec<String> = names(&after, "")
+        .into_iter()
+        .filter(|n| !n.starts_with(".fakeroot"))
+        .collect();
+    assert_eq!(login, want);
+    want.retain(|f| f != ".ssh/authorized_keys" && f != "ip");
+    assert_eq!(names(&after, ".fakeroot"), want);
+    assert_eq!(
+        read(h.join(".ssh/authorized_keys")),
+        BOX_LINE,
+        "never touched"
+    );
+
+    for (home, account) in [(h.clone(), "admin"), (h.join(".fakeroot"), "root")] {
+        let d = home.join(".ssh/roster-server");
+        assert_eq!(mode(&d), 0o700);
+        assert_eq!(mode(d.join("id_ed25519")), 0o600);
+        assert_eq!(mode(home.join(".local/bin/roster-remote")), 0o755);
+        // The private key never left the Host: the certificate names it.
+        let cert = keygen(&["-L", "-f", d.join("id_ed25519-cert.pub").to_str().unwrap()]);
+        assert!(
+            cert.contains(&format!("Key ID: \"app-dev/{account}\"")),
+            "{cert}"
+        );
+        assert!(
+            cert.contains("Principals: \n                app-dev\n"),
+            "{cert}"
+        );
+        assert!(cert.contains("force-command"), "{cert}");
+        let pubkey = read(d.join("id_ed25519.pub"));
+        assert!(pubkey.ends_with(&format!(" roster-server:app-dev/{account}\n")));
+        let want_key: Vec<&str> = pubkey.split_whitespace().take(2).collect();
+        assert_eq!(
+            policy(&s)["callers"]["app-dev"]["keys"][account],
+            want_key.join(" ")
+        );
+        // The Server pinned by its own host key, behind an alias.
+        assert_eq!(
+            read(d.join("known_hosts")),
+            "roster-server ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeServerHostKeyMadeUp00000000000\n"
+        );
+        let config = read(d.join("config"));
+        for line in [
+            "Host roster-server\n",
+            "    HostName 10.0.0.2\n",
+            "    Port 22\n",
+            &format!("    User {}\n", me()),
+            "    HostKeyAlias roster-server\n",
+            "    StrictHostKeyChecking yes\n",
+            "    CertificateFile ~/.ssh/roster-server/id_ed25519-cert.pub\n",
+        ] {
+            assert!(config.contains(line), "{line}\n{config}");
+        }
+        assert_eq!(
+            read(home.join(".ssh/config")),
+            format!("{SSH_MARK}\nInclude ~/.ssh/roster-server/config\n")
+        );
+        assert_eq!(
+            read(home.join(".claude/CLAUDE.md")),
+            format!("{MD_MARK}\n@~/.claude/ROSTER-SERVER.md\n")
+        );
+        let settings: serde_json::Value =
+            serde_json::from_str(&read(home.join(".claude/settings.json"))).unwrap();
+        assert_eq!(
+            settings["permissions"]["allow"],
+            serde_json::json!(["Bash(roster-remote:*)", "Bash(roster remote:*)"])
+        );
+        assert_eq!(settings["autoMode"]["allow"][0], "$defaults");
+    }
+    let caller = &policy(&s)["callers"]["app-dev"];
+    assert_eq!(caller["kind"], "host");
+    assert_eq!(caller["scope"], serde_json::json!(["dev"]));
+    let principals = s.home.join(".config/roster-server/principals");
+    assert!(read(&principals).lines().any(|l| l == "app-dev"));
+
+    // Nothing out of date: nothing changes.
+    let again = s.server(&["enroll", "app-dev"]);
+    assert_eq!(again.code, 0, "{}", again.stderr);
+    same(&snapshot(&h), &after);
+
+    let undo = s.server(&["enroll", "app-dev", "--undo"]);
+    assert_eq!(undo.code, 0, "{}\n{}", undo.stdout, undo.stderr);
+    same(&snapshot(&h), &before);
+    assert!(policy(&s)["callers"].get("app-dev").is_none());
+    assert!(!read(&principals).lines().any(|l| l == "app-dev"));
+    // Its keys are revoked at once.
+    let krl = s.home.join(".config/roster-server/revoked.krl");
+    let pubfile = s.write(
+        "old.pub",
+        &format!("{}\n", caller["keys"]["admin"].as_str().unwrap()),
+    );
+    let q = Command::new("/usr/bin/ssh-keygen")
+        .arg("-Qf")
+        .args([&krl, &pubfile])
+        .output()
+        .unwrap();
+    assert!(!q.status.success(), "the key is in the KRL");
+}
+
+#[test]
+fn rosters_and_the_meshs_files_stay_byte_for_byte_with_the_same_or_another_inventory() {
+    let s = unlocked("server-enroll-beside");
+    let a = host(&s, "app-dev");
+    let b = host(&s, "box-b");
+    // The admin's own Box builds a Mesh of app-dev and box-b.
+    let mut admin = Sandbox::new("server-enroll-beside-box");
+    admin.write(
+        "roster.yml",
+        "box_name: box-z\ndefaults: {user: admin}\ngroups:\n  dev:\n    mesh: true\n    hosts:\n      app-dev: 10.0.0.5\n      box-b: 10.0.0.6\n",
+    );
+    admin.write(".ssh/roster_ed25519", "FAKE PRIVATE KEY\n");
+    admin.write(
+        ".ssh/roster_ed25519.pub",
+        "ssh-ed25519 AAAAbox-z roster-managed:box-z\n",
+    );
+    admin.set_env("FAKE_HOSTS", s.home.join("hosts").to_str().unwrap());
+    admin.set_env("FAKE_SUDO_NOPASSWD", "1");
+    for h in [&a, &b] {
+        let keys = h.join(".ssh/authorized_keys");
+        let both = read(&keys) + "ssh-ed25519 AAAAbox-z roster-managed:box-z\n";
+        std::fs::write(&keys, both).unwrap();
+    }
+    let out = admin.roster(&["setup"]);
+    assert_eq!(out.code, 0, "{}\n{}", out.stdout, out.stderr);
+    assert!(a.join(".ssh/roster-mesh/config").is_file());
+    // app-dev's user runs roster with the Server's Inventory, box-b's with
+    // another one.
+    for (h, inv) in [
+        (&a, INVENTORY),
+        (
+            &b,
+            "groups:\n  lab:\n    hosts:\n      lab-01: {ip: 10.9.0.1, user: admin}\n",
+        ),
+    ] {
+        std::fs::write(h.join("roster.yml"), inv).unwrap();
+        let out = Command::new(bin("roster"))
+            .args(["-c", "roster.yml", "sync"])
+            .current_dir(h)
+            .env_clear()
+            .env("HOME", h)
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(h.join(".ssh/config.d/roster").is_file());
+    }
+    for (h, name) in [(&a, "app-dev"), (&b, "box-b")] {
+        let before = snapshot(h);
+        let files = names(&before, "");
+        for f in [
+            ".ssh/config.d/roster",
+            ".ssh/roster-mesh/config",
+            ".claude/settings.json",
+            ".claude/CLAUDE.md",
+            "ROSTER.md",
+            ".fakeroot/.ssh/roster-mesh.config",
+            ".fakeroot/.claude/CLAUDE.md",
+        ] {
+            assert!(files.contains(&f.to_string()), "{name}: {f} in {files:?}");
+        }
+        let out = s.server(&["enroll", name]);
+        assert_eq!(out.code, 0, "{}\n{}", out.stdout, out.stderr);
+        let after = snapshot(h);
+        for (path, text) in &before {
+            let now = &after.iter().find(|(p, _)| p == path).unwrap().1;
+            let shared = [
+                ".ssh/config",
+                ".claude/CLAUDE.md",
+                ".fakeroot/.ssh/config",
+                ".fakeroot/.claude/CLAUDE.md",
+            ];
+            if shared.iter().any(|f| path == Path::new(f)) {
+                // Two marked lines on top; every line of roster's and the
+                // Mesh's below, as it was.
+                let (mark, rest) = now.split_at(now.find('\n').unwrap() + 1);
+                let rest = &rest[rest.find('\n').unwrap() + 1..];
+                assert!(mark.contains("roster-server"), "{path:?}");
+                assert_eq!(rest, text, "{path:?}");
+            } else if path.ends_with("settings.json") {
+                let old: serde_json::Value = serde_json::from_str(text).unwrap();
+                let new: serde_json::Value = serde_json::from_str(now).unwrap();
+                for (sec, list) in [
+                    ("permissions", "allow"),
+                    ("permissions", "deny"),
+                    ("autoMode", "allow"),
+                ] {
+                    for rule in old[sec][list].as_array().into_iter().flatten() {
+                        assert!(new[sec][list].as_array().unwrap().contains(rule), "{rule}");
+                    }
+                }
+            } else {
+                assert_eq!(now, text, "{path:?} is roster's or the Mesh's");
+            }
+        }
+        let undo = s.server(&["enroll", name, "--undo"]);
+        assert_eq!(undo.code, 0, "{}", undo.stderr);
+        same(&snapshot(h), &before);
+    }
+}
+
+#[test]
+fn refused_with_one_line() {
+    let s = server("server-enroll-refused");
+    for (name, why) in [
+        ("dc-01", "enroll: 'dc-01' is on the never-enroll list\n"),
+        (
+            "sw-01",
+            "enroll: 'sw-01' is a Password Host: Callers need its key access\n",
+        ),
+        (
+            "new-01",
+            "enroll: 'new-01' is unreviewed: review it in roster.yml first\n",
+        ),
+        (
+            "win-01",
+            "enroll: 'win-01' is a Windows Host: not supported yet\n",
+        ),
+        ("srv-1", "enroll: 'srv-1' is the Server itself\n"),
+        ("nope", "enroll: 'nope' isn't a Host in the Inventory\n"),
+    ] {
+        host(&s, name);
+        let out = s.server(&["enroll", name]);
+        assert_eq!(out.code, 1, "{name}: {}", out.stderr);
+        assert_eq!(out.stderr, format!("roster-server: {why}"));
+        assert!(
+            !s.home
+                .join(format!("hosts/{name}/.ssh/roster-server"))
+                .exists()
+        );
+    }
+    assert_eq!(policy(&s)["callers"], serde_json::json!({}));
+}
+
+#[test]
+fn roster_server_md_lists_only_the_scope_and_the_rules_and_locked_means_no_certificate() {
+    let s = server("server-enroll-md");
+    let h = host(&s, "app-dev");
+    let out = s.server(&["enroll", "app-dev", "--scope", "dev,ops-01", "--sudo"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(
+        out.stdout,
+        "enrolled app-dev: host, scope dev,ops-01; accounts admin, root; no certificate while the Server is locked\n"
+    );
+    assert!(!h.join(".ssh/roster-server/id_ed25519-cert.pub").exists());
+    let md = read(h.join(".claude/ROSTER-SERVER.md"));
+    for want in [
+        "| app-dev |",
+        "| box-b |",
+        "| ops-01 |",
+        "Box B",
+        "api",
+        "roster-remote run",
+        "Never ask the user",
+        "75",
+        "77",
+    ] {
+        assert!(md.contains(want), "{want}\n{md}");
+    }
+    for never in ["dc-01", "sw-01", "srv-1", "10.0.0", "bw:"] {
+        assert!(!md.contains(never), "{never}\n{md}");
+    }
+    assert_eq!(read(h.join(".fakeroot/.claude/ROSTER-SERVER.md")), md);
+    assert_eq!(policy(&s)["callers"]["app-dev"]["sudo"], true);
+}
+
+/// `roster-remote` on the Host, with an ssh that does what sshd would: run
+/// the gate as the service user with the Host's certificate exposed.
+fn caller_ssh(s: &Sandbox, h: &Path) -> String {
+    let gate_env: Vec<String> = s
+        .env
+        .iter()
+        .filter(|(k, _)| k.starts_with("ROSTER_SERVER_") || k == "TZ")
+        .map(|(k, v)| format!("{k}='{v}'"))
+        .collect();
+    let script = format!(
+        "#!/bin/sh\necho \"$*\" >\"$HOME/caller-ssh.args\"\n\
+         printf 'publickey %s\\n' \"$(cut -d' ' -f1,2 \"$HOME/.ssh/roster-server/id_ed25519-cert.pub\")\" >\"$HOME/auth-info\"\n\
+         exec env -i HOME='{home}' PATH=/usr/bin:/bin SSH_USER_AUTH=\"$HOME/auth-info\" {env} '{gate}' gate\n",
+        home = s.home.display(),
+        env = gate_env.join(" "),
+        gate = bin("roster-server").display(),
+    );
+    let ssh = h.join("caller-bin/ssh");
+    std::fs::create_dir_all(ssh.parent().unwrap()).unwrap();
+    std::fs::write(&ssh, script).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    format!(
+        "{}:{}:/usr/bin:/bin",
+        ssh.parent().unwrap().display(),
+        h.join(".local/bin").display()
+    )
+}
+
+fn on_host(h: &Path, path: &str, program: &Path, args: &[&str]) -> Out {
+    let out = Command::new(program)
+        .args(args)
+        .current_dir(h)
+        .env_clear()
+        .env("HOME", h)
+        .env("PATH", path)
+        .output()
+        .unwrap();
+    Out {
+        code: out.status.code().unwrap_or(-1),
+        stdout: String::from_utf8(out.stdout).unwrap(),
+        stderr: String::from_utf8(out.stderr).unwrap(),
+    }
+}
+
+#[test]
+fn roster_remote_round_trips_tricky_arguments_through_the_gate() {
+    let s = unlocked("server-enroll-remote");
+    s.write("journal", "");
+    let h = host(&s, "app-dev");
+    assert_eq!(s.server(&["enroll", "app-dev"]).code, 0);
+    let path = caller_ssh(&s, &h);
+    let remote = h.join(".local/bin/roster-remote");
+
+    let out = on_host(&h, &path, &remote, &["ls", "--json"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let doc: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
+    let listed: Vec<&str> = doc["hosts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(listed, ["app-dev", "box-b"]);
+    // No ssh command: the JSON list goes on stdin, to the alias.
+    assert_eq!(read(h.join("caller-ssh.args")).trim(), "-T roster-server");
+
+    let tricky = [
+        "run",
+        "box-b",
+        "--",
+        "printf",
+        "%s|",
+        "a b",
+        "'single'",
+        "\"double\"",
+        "back\\slash",
+        "$(touch /tmp/x)",
+        "tab\there",
+        "two\nlines",
+        "end\n",
+        "",
+        "é ü 日本",
+        "-n",
+        "{\"k\":[1]}",
+    ];
+    let out = on_host(&h, &path, &remote, &tricky);
+    let journal = read(s.home.join("journal"));
+    let line = journal.lines().last().unwrap();
+    assert!(
+        line.contains("caller=app-dev account=admin "),
+        "{line}\n{}",
+        out.stderr
+    );
+    let cmd = line
+        .split(" cmd=")
+        .nth(1)
+        .unwrap()
+        .split(" hosts=")
+        .next()
+        .unwrap();
+    let got: Vec<String> = serde_json::from_str(cmd).unwrap();
+    assert_eq!(got, tricky);
+
+    // `roster remote ...` on a Host that has roster: roster's plugin runs it.
+    let path = format!("{path}:{}", bin("roster").parent().unwrap().display());
+    let out = on_host(&h, &path, &bin("roster"), &["remote", "ls"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(out.stdout.starts_with("app-dev"), "{}", out.stdout);
+    assert!(out.stdout.contains("box-b"), "{}", out.stdout);
+}

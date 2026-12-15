@@ -2,6 +2,7 @@
 
 mod authority;
 mod callers;
+mod enroll;
 mod gate;
 mod log;
 mod policy;
@@ -21,6 +22,12 @@ commands (Admin: run as the service user):
   revoke NAME    block a Caller's keys at once and drop it from the policy
   revoke --all   replace the day's CA: every certificate dies, the vault
                  stays unlocked
+  enroll HOST [--scope S,...] [--sudo]
+                 make a Linux Host a Host Caller over the Server's ssh:
+                 Caller keys for its login and root, the pinned alias,
+                 roster-remote, ROSTER-SERVER.md and Claude's rules
+  enroll HOST --undo
+                 revoke it and remove only what enroll wrote there
   ls [--json]    Callers: kind, Scope, flags, certificate
   log [NAME]     the gate's log, only NAME's requests when given
   version        print roster-server's version (also -V, --version)
@@ -62,6 +69,7 @@ fn run() -> Result<(), String> {
         Some(Value(cmd)) if callers::COMMANDS.iter().any(|c| cmd == *c) => {
             callers::command(&cmd.to_string_lossy(), &mut parser)?
         }
+        Some(Value(cmd)) if cmd == "enroll" => enroll::command(&mut parser)?,
         Some(Value(cmd)) if cmd == "gate" => std::process::exit(gate::run().into()),
         Some(Value(cmd)) if cmd != "version" => {
             return Err(format!("unknown command '{}'", cmd.to_string_lossy()));
