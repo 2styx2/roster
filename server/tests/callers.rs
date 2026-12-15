@@ -362,7 +362,7 @@ fn ls_shows_every_caller() {
         serde_json::json!({"v": 1, "callers": [
             {"name": "box-a", "kind": "host", "scope": ["dev"], "sudo": false, "web": true, "certificate": null},
             {"name": "pat", "kind": "person", "scope": ["dev", "esx-02"], "sudo": true, "web": false, "certificate": u},
-        ]})
+        ], "cleanup": []})
     );
     let _ = std::fs::remove_dir_all(&run);
 }

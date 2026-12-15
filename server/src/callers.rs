@@ -242,6 +242,9 @@ pub fn revoke(name: &str) {
         "roster-server: revoked {name}: its keys are in {}",
         krl().display()
     );
+    if caller.enrolled() {
+        crate::push::cleanup(name);
+    }
 }
 
 fn ls(json: bool) {
@@ -257,7 +260,8 @@ fn ls(json: bool) {
                     "sudo": c.sudo, "web": c.web, "certificate": cert(name)})
             })
             .collect();
-        println!("{}", serde_json::json!({ "v": 1, "callers": callers }));
+        let doc = serde_json::json!({ "v": 1, "callers": callers, "cleanup": policy.cleanup });
+        println!("{doc}");
         return;
     }
     for (name, c) in &policy.callers {
@@ -278,6 +282,9 @@ fn ls(json: bool) {
         };
         let cert = cert(name).map_or("none".into(), |u| format!("until {u}"));
         println!("{name}  {kind}  {}  {flags}  {cert}", c.scope.join(","));
+    }
+    if !policy.cleanup.is_empty() {
+        println!("cleanup queued: {}", policy.cleanup.join(","));
     }
 }
 

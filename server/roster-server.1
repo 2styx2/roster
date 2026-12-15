@@ -18,6 +18,9 @@ roster\-server \- share roster from one Server
 .RB [ \-\-sudo ]
 .RB [ \-\-undo ]
 .br
+.B roster\-server push
+.I HOST
+.br
 .B roster\-server
 .B version
 .br
@@ -38,7 +41,7 @@ It talks to roster only by running it.
 roster and roster\-server are built from the same workspace and released
 from the same tag, so they print the same version.
 .SH COMMANDS
-.BR unlock ", " lock ", " status ", " sign ", " allow ", " revoke ", " enroll ", " ls " and " log
+.BR unlock ", " lock ", " status ", " sign ", " allow ", " revoke ", " enroll ", " push ", " ls " and " log
 are Admin commands: they run only as the service user,
 .BR roster\-server ,
 for example
@@ -54,16 +57,24 @@ and make a fresh certificate authority, the day's CA, in the run dir.
 The vault session lasts 12 hours from the moment unlock starts, and every
 certificate signed today ends then.
 An earlier CA is destroyed first, so its certificates die.
+Then it does what
+.B push
+does for every enrolled Host: the queued cleanups, then a certificate for
+each account; a Host it can't reach is listed and the rest go on (exit 0).
 The run dir is
 .I /run/user/UID/roster\-server
 (the service user's tmpfs, mode 0700); unlock refuses a run dir that isn't
 memory-backed, so the CA never reaches a disk or a backup, and a reboot
 locks the Server.
+It prints
+.BI "roster\-server: unlocked until " TIME\fR.\fP
 .TP
 .B lock
 Destroy the day's CA, so every certificate dies at once, then lock the
 vault with
-.BR "roster vault lock" .
+.BR "roster vault lock" ,
+and print
+.BR "roster\-server: locked" .
 .TP
 .BR status " [" \-\-json ]
 Print
@@ -136,7 +147,21 @@ an OpenSSH KRL made with
 .BR "ssh\-keygen \-k" ),
 which blocks each key and every certificate for it on the next connection,
 even inside its 12 hours; then the Caller leaves the policy.
+It prints
+.BI "roster\-server: revoked " NAME ": its keys are in " KRL\fR.\fP
 A revoked key can't be allowed again.
+For an enrolled Host, revoke then removes what enroll wrote there, as
+.B enroll \-\-undo
+does; when the Host can't be reached, that cleanup is queued in the
+policy
+.RB ( cleanup ,
+shown by
+.BR ls )
+and every
+.B push
+and
+.B unlock
+tries it again (exit 0 either way: the keys are blocked already).
 .TP
 .B revoke \-\-all
 Destroy the day's CA, so every certificate dies at once, and make a new one
@@ -144,7 +169,6 @@ good until the same vault session ends.
 The vault stays unlocked, so certificates are reissued (\fBallow\fP,
 \fBsign\fP) without the master password.
 While the Server is locked there is nothing to destroy and it stays locked.
-.TP
 .TP
 .BI "enroll " HOST "\fR [\fP\-\-scope \fIS\fP,...\fR] [\fP\-\-sudo\fR]\fP"
 Make the Linux Host
@@ -251,6 +275,30 @@ policy, as
 does; then, for the login and root, the two marked lines, the rules and
 roster\-server's own files are removed, and the directories enroll made if
 they are empty, so the Host is as it was before enroll.
+A Host that can't be reached is queued for cleanup, as with
+.BR revoke .
+.TP
+.BI "push " HOST
+Give the enrolled Host
+.I HOST
+today's certificate for each account (its login and root), signed for the
+public keys the policy keeps and written to
+.I ~/.ssh/roster\-server/id_ed25519\-cert.pub
+there, as
+.B unlock
+does for every enrolled Host: for a Host that was down at unlock, or after
+.BR "revoke \-\-all" .
+Nothing else on the Host changes; no private key or secret is sent, and
+none comes back.
+The queued cleanups run first (a
+.I HOST
+in the queue is cleaned up, not refused).
+Prints
+.BI "pushed " HOST ": certificates until " TIME\fR.\fP
+Exit 1 if
+.I HOST
+isn't an enrolled Host or wasn't done, 75 while the Server is locked.
+.TP
 .BR ls " [" \-\-json ]
 List the Callers, one per line:
 .IR "NAME KIND SCOPE FLAGS CERTIFICATE" ,
@@ -276,7 +324,12 @@ for a Caller certified today, else
 prints
 .BR "{\(dqv\(dq:1,\(dqcallers\(dq:[{\(dqname\(dq,\(dqkind\(dq,\(dqscope\(dq,\(dqsudo\(dq,\(dqweb\(dq,\(dqcertificate\(dq}]}" ,
 the certificate being its end or
-.BR null .
+.BR null ,
+and
+.B \(dqcleanup\(dq
+the Hosts queued for cleanup.
+A queue that isn't empty adds a last text line,
+.BI "cleanup queued: " HOST\fR,...\fP
 .TP
 .BR log " [" \fINAME\fP ]
 Print the gate's log (see
@@ -590,6 +643,14 @@ refuses: targets, never Callers (domain controllers, say).
 .TP
 .B port
 The port of the Server's sshd that enrolled Hosts connect to; default 22.
+.TP
+.B cleanup
+Revoked Hosts whose enroll files are still to be removed; written by
+.BR revoke ,
+emptied by
+.B push
+and
+.BR unlock .
 .PP
 And at the top level, beside
 .BR callers :
@@ -739,6 +800,37 @@ removes it all: the Server's key from the Hosts
 .RB ( "roster setup \-\-undo \-\-no\-mesh" ,
 when there is an Inventory), the day's CA, the drop-in, the service user
 and its home, and both binaries and man pages.
+.SH INVENTORY
+The Server's Inventory is
+.I ~/.config/roster/roster.yml
+of the service user, in the same format as every Box's.
+Only an Admin changes it, as the service user, with roster itself:
+.BR "roster add" ,
+.B roster sync
+(new Hosts from the vault), then
+.B roster setup \-\-no\-mesh
+to install the Server's key on new Hosts (plain
+.B roster setup
+would build a second Mesh).
+Make that directory a clone of the Inventory's git repo and commit and push
+as a Box does.
+Callers can never write it: the gate runs only
+.BR ls ", " check ", " run " and " web .
+.PP
+Scopes are names, resolved at request time from
+.BR "roster ls \-\-json" :
+a Host added to a group in a Scope is reachable at once, and a renamed or
+removed group or Host drops out of every Scope that names it.
+If a change puts the Server itself in a Scope or a Mesh group, the gate
+refuses everything until it is taken out.
+After a change, compare
+.B roster\-server ls
+with
+.BR "roster ls" .
+Whoever may push to the Inventory's repo can put an
+.B auth: cmd:
+in it that the Server runs: keep that right to Admins.
+See the tutorial, docs/tutorial.md in the source.
 .SH OPTIONS
 .TP
 .BR \-h ", " \-\-help
@@ -812,6 +904,16 @@ Exit 75.
 .TQ
 .B log: journalctl \-t roster\-server failed
 .TQ
+.BI "unlock: can't make " DIR ": " ERROR
+.TQ
+.B unlock: can't make the day's CA; the Server stays locked
+.TQ
+.BI "sign: ssh\-keygen can't sign " KEY
+.TQ
+.BI "sign: can't record the certificate: " ERROR
+.TQ
+.BI "policy " PATH ": " ERROR
+.TQ
 .BI "enroll: '" HOST "' isn't a Host in the Inventory"
 .TQ
 .BI "enroll: '" HOST "' is on the never\-enroll list"
@@ -828,10 +930,50 @@ Exit 75.
 .TQ
 .BI "enroll: no sshd host key in " DIR
 .TQ
+.BI "enroll: " HOST ": no Caller key for " ACCOUNT
+.TQ
+.BI "enroll: roster: " ERROR
+.TQ
+.BI "enroll: " FILE ": " ERROR
+.TQ
 .BI "enroll: " HOST ": " ACCOUNT ": " WHY
 The last is the script failing on the Host (for root: sudo asks for a
 password there); rerunning finishes it.
 Exit 1.
+.TP
+.BI "push: '" HOST "' isn't an enrolled Host"
+Exit 1.
+.TP
+.BI "push: " HOST ": " ACCOUNT ": " WHY
+The Host was not reached, or has no Caller key
+.RB ( "no Caller key here: enroll it again" );
+the others go on.
+.TP
+.BI "cleanup: " HOST ": " WHY "; queued for the next push or unlock"
+From
+.BR revoke ,
+.BR "enroll \-\-undo" ,
+.B push
+or
+.BR unlock ;
+the queue keeps it.
+.PP
+Lines of their own on stdout:
+.BI "pushed " HOST ": certificates until " TIME
+and
+.BI "" HOST ": enroll's files are gone from it" .
+.PP
+.B roster\-remote
+on a Host prints one line and exits 75 when there is no certificate, its
+end has passed (checked before connecting), or the Server's sshd refuses it
+(the day's CA is gone):
+.B roster\-remote: the Server is locked or this machine's certificate has expired: an Admin runs `roster\-server unlock`
+.PP
+On a person's machine it fetches a certificate instead (see
+.BR "PERSON CALLERS" );
+when that fetch fails, it exits with the fetch's code, 75 with
+.BR pickup 's
+own line while the Server is locked.
 .PP
 Usage errors of
 .BR allow ,
@@ -843,9 +985,35 @@ with the hint, exit 2:
 .TQ
 .BI "'" NAME "' isn't a name (letters, digits, . _ \-)"
 .TQ
+.BI "\-\-key " FILE ": " ERROR
+.TQ
+.B allow needs NAME \-\-key FILE
+.TQ
+.B allow needs \-\-key FILE
+.TQ
 .BI "'" NAME "' is a Host: only a Person Caller has a pickup key"
 .TQ
 .B \-\-pickup must be a key of its own, not the \-\-key one
+.PP
+(and the same
+.BI \-\-key " FILE"
+errors for
+.BR \-\-pickup ).
+Other usage errors, with the hint, exit 2:
+.TP
+.B sign needs NAME KEY
+.TQ
+.B enroll needs HOST
+.TQ
+.BI "'" NAME "' isn't a Caller name (letters, digits, . _ \-)"
+.TQ
+.B revoke needs NAME or \-\-all
+.TQ
+.BI "missing argument for option '" OPTION '
+.TQ
+.BI "unexpected argument \(dq" ARG \(dq
+.TQ
+.BI "unexpected argument for option '" OPTION "': \(dq" VALUE \(dq
 .PP
 .B roster\-remote setup
 says, exit 1:
@@ -892,12 +1060,36 @@ given an ssh command; exit 77.
 for a key no Caller holds as its pickup key; exit 75.
 .TP
 .BI "malformed input: " WHY
-Not one JSON list of strings, empty, longer than 64 KiB, a control
-character where none belongs, or a quote in an ssh command; exit 65.
+Exit 65.
+.I WHY
+is
+.B send one JSON list of strings, e.g. [\(dqls\(dq]
+(not JSON, not a list of strings, or empty),
+.BR "longer than 64 KiB" ,
+.B a control character in the command
+(in the command's name),
+.B a control character where none belongs
+(anywhere but a
+.I BODY
+or
+.IR CMD ),
+.B quoted arguments need the JSON form
+(a quote or backslash in an ssh command), or the JSON parser's own error.
 .TP
 .BI "policy " PATH ": " ERROR
 The policy is missing, not JSON, holds an unknown key, or a name that is
 not a name; exit 1.
+.TP
+.BI "roster: " ERROR
+.TQ
+.B roster ls \-\-json failed
+.TQ
+.BI "roster ls \-\-json: " ERROR
+.TQ
+.BI "" PROGRAM ": " ERROR
+roster, or a helper the gate runs
+.RB ( ssh\-keygen ", " ip ),
+can't start, fails, or prints what the gate can't read; exit 1.
 .SH ENVIRONMENT
 .TP
 .B SSH_USER_AUTH

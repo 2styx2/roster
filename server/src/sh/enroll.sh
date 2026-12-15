@@ -7,6 +7,7 @@
 #          settings.json to the end
 #   apply: C_config, C_known, C_cert ("" keeps the one there), C_remote,
 #          C_md, SETTINGS (put, drop or "") and C_settings
+#   cert:  C_cert (push: today's certificate, nothing else)
 #   undo:  SETTINGS and C_settings
 # Only roster-server's own files (~/.ssh/roster-server, roster-remote,
 # ROSTER-SERVER.md) and its two marked lines in ~/.ssh/config and
@@ -97,6 +98,13 @@ apply)
 	settings
 	put .ssh/config 600 with .ssh/config "$SSHMARK" "$INC"
 	put .claude/CLAUDE.md 644 with .claude/CLAUDE.md "$MDMARK" "$IMP"
+	;;
+cert)
+	if [ ! -f "$D/id_ed25519.pub" ]; then
+		echo "no Caller key here: enroll it again" >&2
+		exit 1
+	fi
+	put "$D/id_ed25519-cert.pub" 644 show "$C_cert"
 	;;
 undo)
 	strip .claude/CLAUDE.md "$MDMARK" "$IMP"

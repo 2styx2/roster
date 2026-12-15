@@ -70,6 +70,12 @@ EOF
 	echo "$name-pickup.pub: $(cat "$D/pickup_ed25519.pub")"
 	exit 0
 fi
+locked() {
+	echo "roster-remote: the Server is locked or this machine's certificate has expired: an Admin runs \`roster-server unlock\`" >&2
+	exit 75
+}
+log=$(mktemp) || exit 1
+trap 'rm -f "$log"' EXIT
 req=$(awk -- 'BEGIN {
 	s = "["
 	for (i = 1; i < ARGC; i++) {
@@ -87,22 +93,31 @@ req=$(awk -- 'BEGIN {
 	}
 	print s "]"
 }' "$@")
-send() { printf '%s\n' "$req" | ssh -T roster-server; }
-# A Person Caller (it has a pickup key) fetches today's certificate when it
-# has none or it has expired, and once more if sshd refused the one it has.
+send() { printf '%s\n' "$req" | ssh -E "$log" -T roster-server; }
+# sshd refused the certificate (the day's CA is gone: locked).
+refused() { [ "$1" = 255 ] && grep -q 'Permission denied' "$log"; }
+# A Person Caller (it has a pickup key) fetches today's certificate itself.
 fetch() {
 	ssh -T roster-server-pickup </dev/null >"$D/cert.new" && mv -f "$D/cert.new" "$D/id_ed25519-cert.pub" && return
 	set -- $?
 	rm -f "$D/cert.new"
 	return "$1"
 }
-if [ -f "$D/pickup_ed25519" ]; then
-	to=$(ssh-keygen -L -f "$D/id_ed25519-cert.pub" 2>/dev/null | sed -n 's/^ *Valid: from .* to //p')
-	if ! expr "${to:-0}" \> "$(date +%Y-%m-%dT%H:%M:%S)" >/dev/null; then fetch || exit; fi
-	send
-	rc=$?
-	[ "$rc" = 255 ] || exit "$rc"
-	fetch && send
-	exit
+# No certificate, or past its end (ssh-keygen and date both print local
+# time, so the strings compare): a person fetches one, a Host is locked.
+to=$(ssh-keygen -Lf "$D/id_ed25519-cert.pub" 2>/dev/null | sed -n 's/^ *Valid: from .* to //p')
+if [ -z "$to" ] || expr "$(date +%Y-%m-%dT%H:%M:%S)" \> "$to" >/dev/null; then
+	[ -f "$D/pickup_ed25519" ] || locked
+	fetch || exit
 fi
 send
+code=$?
+if refused "$code" && [ -f "$D/pickup_ed25519" ]; then
+	fetch || exit
+	: >"$log"
+	send
+	code=$?
+fi
+if refused "$code"; then locked; fi
+cat "$log" >&2
+exit "$code"

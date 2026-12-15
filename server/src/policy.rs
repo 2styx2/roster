@@ -19,6 +19,10 @@ pub struct Policy {
     /// The port of the Server's sshd that enrolled Hosts connect to (22).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
+    /// Hosts whose enroll files are still to be removed (`revoke` couldn't
+    /// reach them); every push and unlock tries again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cleanup: Vec<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -58,6 +62,11 @@ impl Caller {
         self.scope
             .iter()
             .any(|s| s == "all" || s == name || s == group)
+    }
+
+    /// Whether enroll made it: a Caller key per account on its Host.
+    pub fn enrolled(&self) -> bool {
+        self.keys.keys().any(|a| a != "-")
     }
 }
 
