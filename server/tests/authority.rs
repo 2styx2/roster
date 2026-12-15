@@ -66,6 +66,23 @@ fn until(s: &Sandbox) -> String {
     json[at..at + 19].to_string()
 }
 
+/// `allow NAME --key KEY --scope dev`: a Person Caller, certified while
+/// unlocked (an Inventory is in place for it).
+fn allow(s: &Sandbox, name: &str, key: &std::path::Path) -> common::Out {
+    s.write(
+        ".config/roster/roster.yml",
+        "groups:\n  dev:\n    hosts:\n      box-z: {ip: 10.0.0.5, user: admin}\n",
+    );
+    s.server(&[
+        "allow",
+        name,
+        "--key",
+        key.to_str().unwrap(),
+        "--scope",
+        "dev",
+    ])
+}
+
 /// A Caller key pair in the Sandbox, made with the real ssh-keygen.
 fn caller_key(s: &Sandbox, name: &str) -> PathBuf {
     let key = s.home.join(name);
@@ -94,7 +111,7 @@ fn a_fresh_server_is_locked() {
 fn admin_commands_refuse_another_user_with_one_line() {
     let (mut s, run) = sandbox("server-auth-not-admin");
     s.set_env("ROSTER_SERVER_USER", "svc-made-up");
-    for cmd in ["unlock", "lock", "status", "sign"] {
+    for cmd in ["unlock", "lock", "status"] {
         let out = s.server(&[cmd]);
         assert_eq!(out.code, 77, "{cmd}: {}", out.stderr);
         assert_eq!(
@@ -179,10 +196,10 @@ fn a_certificate_ends_when_the_vault_session_ends() {
     let (s, run) = sandbox("server-auth-sign");
     assert_eq!(s.server(&["unlock"]).code, 0);
     let key = caller_key(&s, "app-dev");
-    let out = s.server(&["sign", "app-dev", key.to_str().unwrap()]);
+    let out = allow(&s, "app-dev", &key);
     assert_eq!(out.code, 0, "{}", out.stderr);
     let cert = s.home.join("app-dev-cert.pub");
-    assert_eq!(out.stdout, format!("{}\n", cert.display()));
+    assert!(out.stdout.ends_with(&format!("\n{}\n", cert.display())));
     let shown = Command::new("/usr/bin/ssh-keygen")
         .args(["-L", "-f"])
         .arg(&cert)
@@ -205,8 +222,8 @@ fn a_certificate_ends_when_the_vault_session_ends() {
     assert!(shown.contains("Extensions: (none)"), "{shown}");
     // Today's Callers: app-dev once, however often it's signed.
     let key = caller_key(&s, "box-a");
-    assert_eq!(s.server(&["sign", "box-a", key.to_str().unwrap()]).code, 0);
-    assert_eq!(s.server(&["sign", "box-a", key.to_str().unwrap()]).code, 0);
+    assert_eq!(allow(&s, "box-a", &key).code, 0);
+    assert_eq!(allow(&s, "box-a", &key).code, 0);
     assert!(status_json(&s).ends_with(",\"callers\":2}\n"));
     let out = s.server(&["status"]);
     assert!(
@@ -230,11 +247,13 @@ fn lock_destroys_the_ca_and_locks_the_vault() {
     assert!(!s.home.join(".fake-keyring/roster:bw-session").exists());
     assert_eq!(s.server(&["status"]).stdout, "locked\n");
     let key = caller_key(&s, "app-dev");
-    let out = s.server(&["sign", "app-dev", key.to_str().unwrap()]);
-    assert_eq!(out.code, 75);
-    assert_eq!(
-        out.stderr,
-        "roster-server: the Server is locked: an Admin runs `roster-server unlock`\n"
+    let out = allow(&s, "app-dev", &key);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(
+        out.stdout
+            .ends_with("; no certificate while the Server is locked\n"),
+        "{}",
+        out.stdout
     );
     assert!(!s.home.join("app-dev-cert.pub").exists());
 }
@@ -247,26 +266,23 @@ fn a_cleared_run_dir_or_a_past_expiry_is_locked() {
     std::fs::write(run.join("until"), "1000\n").unwrap();
     assert_eq!(s.server(&["status"]).stdout, "locked\n");
     let key = caller_key(&s, "app-dev");
-    assert_eq!(
-        s.server(&["sign", "app-dev", key.to_str().unwrap()]).code,
-        75
-    );
+    assert_eq!(allow(&s, "app-dev", &key).code, 0);
+    assert!(!s.home.join("app-dev-cert.pub").exists());
     // A reboot clears the tmpfs.
     std::fs::remove_dir_all(&run).unwrap();
     assert_eq!(s.server(&["status"]).stdout, "locked\n");
 }
 
 #[test]
-fn sign_needs_a_plain_name_and_a_key() {
-    let (s, _) = sandbox("server-auth-sign-usage");
-    for args in [
-        &["sign"][..],
-        &["sign", "app-dev"],
-        &["sign", "a,b", "k.pub"],
-    ] {
-        let out = s.server(args);
-        assert_eq!(out.code, 2, "{args:?}: {}", out.stderr);
-    }
+fn usage_errors_exit_2_and_sign_is_gone() {
+    let (s, _) = sandbox("server-auth-usage");
+    // allow certifies a key; there is no bare `sign`.
+    let out = s.server(&["sign", "app-dev", "k.pub"]);
+    assert_eq!(out.code, 2, "{}", out.stderr);
+    assert!(
+        out.stderr
+            .starts_with("roster-server: unknown command 'sign'\n")
+    );
     assert_eq!(s.server(&["status", "--bogus"]).code, 2);
     assert_eq!(s.server(&["unlock", "extra"]).code, 2);
 }

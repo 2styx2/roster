@@ -1,18 +1,19 @@
 //! Authority: the day's CA. `unlock` opens the vault through roster and makes
-//! a CA in the run dir (tmpfs, owner-only); `sign` certifies a Caller's key
-//! until the vault session ends; `lock` destroys the CA and locks the vault;
-//! `status` reports it. "Locked" means the CA is absent or its day is over.
+//! a CA in the run dir (tmpfs, owner-only); `sign` (for allow, enroll, push
+//! and pickup) certifies a Caller's key until the vault session ends; `lock`
+//! destroys the CA and locks the vault; `status` reports it. "Locked" means the CA is absent or its day is over.
 //!
 //! Run dir: `ca`, `ca.pub` (the CA), `until` (the session's end, Unix
 //! seconds), `issued` (one Caller name per certificate signed today).
 
+use crate::gate::Fail;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The Admin commands this module runs.
-pub const COMMANDS: &[&str] = &["unlock", "lock", "status", "sign"];
+pub const COMMANDS: &[&str] = &["unlock", "lock", "status"];
 /// How long `roster vault unlock` keeps the session: 12 h.
 const SESSION: u64 = 12 * 3600;
 /// The exit code for "the Server is locked".
@@ -24,7 +25,7 @@ pub fn fail(code: i32, msg: impl std::fmt::Display) -> ! {
     std::process::exit(code)
 }
 
-fn now() -> u64 {
+pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -47,6 +48,12 @@ pub fn until() -> Option<u64> {
     let until = std::fs::read_to_string(dir.join("until")).ok()?;
     let until: u64 = until.trim().parse().ok()?;
     (dir.join("ca").is_file() && until > now()).then_some(until)
+}
+
+/// The vault session's end, or Err (75) with the locked line.
+pub fn require_unlocked() -> Result<u64, Fail> {
+    let msg = "the Server is locked: an Admin runs `roster-server unlock`";
+    until().ok_or_else(|| (LOCKED as u8, msg.into()))
 }
 
 /// Unix seconds as `YYYY-MM-DDTHH:MM:SSZ` (days to a civil date, per
@@ -99,28 +106,21 @@ pub fn admin_only(cmd: &str) {
     }
 }
 
-/// `unlock|lock|status|sign ...`; Err is a usage error.
+/// `unlock|lock|status ...`; Err is a usage error.
 pub fn command(cmd: &str, parser: &mut lexopt::Parser) -> Result<(), String> {
     use lexopt::prelude::*;
     admin_only(cmd);
-    let (mut json, mut args) = (false, Vec::<String>::new());
+    let mut json = false;
     while let Some(arg) = parser.next().map_err(|e| e.to_string())? {
         match arg {
             Long("json") if cmd == "status" => json = true,
-            Value(v) if cmd == "sign" && args.len() < 2 => {
-                args.push(v.to_string_lossy().into_owned())
-            }
             arg => return Err(arg.unexpected().to_string()),
         }
     }
     match cmd {
         "unlock" => unlock(),
         "lock" => lock(),
-        "status" => status(json),
-        _ => match args.as_slice() {
-            [name, key] => println!("{}", sign(name, None, Path::new(key))?.display()),
-            _ => return Err("sign needs NAME KEY".into()),
-        },
+        _ => status(json),
     }
     Ok(())
 }
@@ -200,6 +200,13 @@ pub fn revoke_all() {
     }
 }
 
+/// NAME was certified today: one line on `issued`.
+fn record(name: &str) -> std::io::Result<()> {
+    let mut issued = std::fs::read_to_string(run_dir().join("issued")).unwrap_or_default();
+    issued += &format!("{name}\n");
+    std::fs::write(run_dir().join("issued"), issued)
+}
+
 /// Drop NAME from today's certified Callers.
 pub fn forget(name: &str) {
     let path = run_dir().join("issued");
@@ -251,22 +258,12 @@ fn status(json: bool) {
 /// Certify the public key KEY as Caller NAME until the vault session ends:
 /// principal NAME, key id NAME or NAME/ACCOUNT, forced command
 /// `roster-server gate`, no pty, no forwarding. ssh-keygen writes KEY's
-/// `-cert.pub` beside it; its path.
-pub fn sign(name: &str, account: Option<&str>, key: &Path) -> Result<PathBuf, String> {
-    let plain = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
-    if name.is_empty() || !name.chars().all(plain) {
-        return Err(format!(
-            "'{name}' isn't a Caller name (letters, digits, . _ -)"
-        ));
-    }
-    let Some(until) = until() else {
-        fail(
-            LOCKED,
-            "the Server is locked: an Admin runs `roster-server unlock`",
-        );
-    };
+/// `-cert.pub` beside it; its path. NAME and ACCOUNT are names already
+/// (`policy::is_name`).
+pub fn sign(name: &str, account: Option<&str>, key: &Path) -> Result<PathBuf, Fail> {
+    let until = require_unlocked()?;
     let dir = run_dir();
-    let gate = std::env::current_exe().map_err(|e| e.to_string())?;
+    let gate = std::env::current_exe().map_err(|e| (1, e.to_string()))?;
     let (ca, valid) = (dir.join("ca"), format!("-5m:0x{until:x}"));
     let id = account.map_or(name.to_string(), |a| format!("{name}/{a}"));
     let force = format!("force-command={} gate", gate.display());
@@ -287,13 +284,26 @@ pub fn sign(name: &str, account: Option<&str>, key: &Path) -> Result<PathBuf, St
         &key.to_string_lossy(),
     ];
     if run("ssh-keygen", &args).is_none() {
-        fail(1, format!("sign: ssh-keygen can't sign {}", key.display()));
+        return Err((1, format!("sign: ssh-keygen can't sign {}", key.display())));
     }
-    let mut issued = std::fs::read_to_string(dir.join("issued")).unwrap_or_default();
-    issued += &format!("{name}\n");
-    if let Err(e) = std::fs::write(dir.join("issued"), issued) {
-        fail(1, format!("sign: can't record the certificate: {e}"));
-    }
+    record(name).map_err(|e| (1, format!("sign: can't record the certificate: {e}")))?;
     let stem = key.to_string_lossy();
     Ok(format!("{}-cert.pub", stem.strip_suffix(".pub").unwrap_or(&stem)).into())
+}
+
+/// Today's certificate text for the public key PUBLIC (`TYPE BASE64`), as
+/// `sign` makes it, through a scratch file in the run dir.
+pub fn certify(name: &str, account: Option<&str>, public: &str) -> Result<String, Fail> {
+    require_unlocked()?;
+    let key = run_dir().join(format!("key-{}-{name}.pub", std::process::id()));
+    let cert = std::fs::write(&key, format!("{public}\n"))
+        .map_err(|e| (1, format!("sign: {e}")))
+        .and_then(|_| sign(name, account, &key))
+        .and_then(|c| {
+            let text = std::fs::read_to_string(&c).map_err(|e| (1, format!("sign: {e}")));
+            let _ = std::fs::remove_file(c);
+            text
+        });
+    let _ = std::fs::remove_file(&key);
+    cert
 }

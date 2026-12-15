@@ -302,7 +302,8 @@ fn after_revoke_all_and_after_lock_new_connections_are_refused() {
     assert_eq!(srv.s.server(&["revoke", "--all"]).code, 0);
     refused(&srv.ssh("alice", &[], r#"["ls"]"#));
     // A new certificate from the new CA works, until the lock.
-    assert_eq!(srv.s.server(&["sign", "alice", "alice.pub"]).code, 0);
+    let again = ["allow", "alice", "--key", "alice.pub", "--scope", "dev"];
+    assert_eq!(srv.s.server(&again).code, 0);
     assert_eq!(srv.ssh("alice", &[], r#"["ls"]"#).code, 0);
     assert_eq!(srv.s.server(&["lock"]).code, 0);
     refused(&srv.ssh("alice", &[], r#"["ls"]"#));

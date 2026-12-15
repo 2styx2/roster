@@ -120,7 +120,8 @@ pub fn command(parser: &mut lexopt::Parser) -> Result<(), String> {
             );
         }
         let cert = match unlocked && !current(&seen, &name, account) {
-            true => sign(&name, account, &public),
+            true => authority::certify(&name, Some(account), &public)
+                .unwrap_or_else(|(c, m)| fail(c.into(), m)),
             false => String::new(),
         };
         let (put, text) = settings(seen.settings.as_deref(), true);
@@ -399,15 +400,6 @@ fn current(seen: &Seen, name: &str, account: &str) -> bool {
         && shown.contains(&format!("-CERT {}\n", fingerprint(&k)));
     let _ = (std::fs::remove_file(c), std::fs::remove_file(k));
     ok
-}
-
-/// Today's certificate for PUBLIC, as Caller NAME/ACCOUNT.
-pub fn sign(name: &str, account: &str, public: &str) -> String {
-    let key = scratch(&format!("{account}.pub"), public);
-    let cert = authority::sign(name, Some(account), &key).unwrap_or_else(|e| fail(1, e));
-    let text = std::fs::read_to_string(&cert).unwrap_or_else(|e| fail(1, e));
-    let _ = (std::fs::remove_file(key), std::fs::remove_file(cert));
-    text
 }
 
 /// The Server's ssh alias, `roster-server`, as the Host reaches it.

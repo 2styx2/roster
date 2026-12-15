@@ -3,7 +3,7 @@
 //! (`cleanup`) while a Host can't be reached. Both run enroll's own Host
 //! script; only certificates go out.
 
-use crate::authority::{self, LOCKED, fail};
+use crate::authority::{self, fail};
 use crate::policy::Caller;
 use crate::{callers, enroll};
 
@@ -23,11 +23,8 @@ pub fn command(parser: &mut lexopt::Parser) -> Result<(), String> {
     if !policy.callers.get(&name).is_some_and(Caller::enrolled) && !policy.cleanup.contains(&name) {
         fail(1, format!("push: '{name}' isn't an enrolled Host"));
     }
-    if authority::until().is_none() {
-        fail(
-            LOCKED,
-            "the Server is locked: an Admin runs `roster-server unlock`",
-        );
+    if let Err((code, msg)) = authority::require_unlocked() {
+        fail(code.into(), msg);
     }
     if all(Some(&name)) > 0 {
         std::process::exit(1);
@@ -49,7 +46,8 @@ pub fn all(only: Option<&str>) -> usize {
         }
         let keys = caller.keys.iter().filter(|(a, _)| *a != "-");
         let sent = keys.into_iter().try_for_each(|(account, key)| {
-            let cert = enroll::sign(name, account, key);
+            let cert = authority::certify(name, Some(account), key);
+            let cert = cert.map_err(|(_, e)| format!("{name}: {account}: {e}"))?;
             enroll::visit(name, account, &[("STEP", "cert"), ("C_cert", &cert)]).map(drop)
         });
         match sent {

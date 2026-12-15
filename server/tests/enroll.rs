@@ -271,9 +271,7 @@ fn enroll_writes_exactly_its_files_for_the_login_and_root_and_undo_takes_them_ba
             settings["permissions"]["allow"],
             serde_json::json!(["Bash(roster-remote:*)", "Bash(roster remote:*)"])
         );
-        assert!(
-            (settings["autoMode"]["allow"].as_array().unwrap()).contains(&"$defaults".into())
-        );
+        assert!((settings["autoMode"]["allow"].as_array().unwrap()).contains(&"$defaults".into()));
     }
     let caller = &policy(&s)["callers"]["app-dev"];
     assert_eq!(caller["kind"], "host");

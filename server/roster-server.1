@@ -8,9 +8,6 @@ roster\-server \- share roster from one Server
 .B roster\-server status
 .RB [ \-\-json ]
 .br
-.B roster\-server sign
-.I NAME KEY
-.br
 .B roster\-server enroll
 .I HOST
 .RB [ \-\-scope
@@ -41,7 +38,7 @@ It talks to roster only by running it.
 roster and roster\-server are built from the same workspace and released
 from the same tag, so they print the same version.
 .SH COMMANDS
-.BR unlock ", " lock ", " status ", " sign ", " allow ", " revoke ", " enroll ", " push ", " ls " and " log
+.BR unlock ", " lock ", " status ", " allow ", " revoke ", " enroll ", " push ", " ls " and " log
 are Admin commands: they run only as the service user,
 .BR roster\-server ,
 for example
@@ -91,36 +88,24 @@ prints one object:
 or
 .BR "{\(dqstate\(dq:\(dqlocked\(dq,\(dquntil\(dq:null,\(dqcallers\(dq:0}" .
 .TP
-.BI "sign " "NAME KEY"
-Certify the public key
-.I KEY
-as the Caller
-.IR NAME :
-principal and key id
-.IR NAME ,
-valid until the vault session ends, forced command
-.BR "roster\-server gate" ,
-no pty and no forwarding of any kind.
-ssh\-keygen writes the certificate beside the key
-.RI ( KEY
-without
-.BR .pub ,
-plus
-.BR \-cert.pub );
-its path is printed.
-.I NAME
-is letters, digits,
-.BR . ", " _ " and " \- .
-.TP
 .BI "allow " NAME " \-\-key " FILE "\fR [\fP\-\-pickup \fIFILE\fP\fR] [\fP\-\-scope \fIS\fP,...\fR] [\fP\-\-sudo\fR]\fP"
 Make
 .I NAME
 a Caller, or change it, and certify the public key in
 .I FILE
-for today as
-.B sign
-does (the certificate's path is printed; while the Server is locked there is
-none, and the line says so).
+for today: principal and key id
+.IR NAME ,
+valid until the vault session ends, forced command
+.BR "roster\-server gate" ,
+no pty and no forwarding of any kind.
+ssh\-keygen writes the certificate beside the key
+.RI ( FILE
+without
+.BR .pub ,
+plus
+.BR \-cert.pub );
+its path is printed (while the Server is locked there is none, and the
+line says so).
 .I NAME
 is a Host Caller when it is a Host in the Inventory, else a Person Caller.
 .B \-\-scope
@@ -170,7 +155,7 @@ tries it again (exit 0 either way: the keys are blocked already).
 Destroy the day's CA, so every certificate dies at once, and make a new one
 good until the same vault session ends.
 The vault stays unlocked, so certificates are reissued (\fBallow\fP,
-\fBsign\fP) without the master password.
+\fBpush\fP) without the master password.
 While the Server is locked there is nothing to destroy and it stays locked.
 .TP
 .BI "enroll " HOST "\fR [\fP\-\-scope \fIS\fP,...\fR] [\fP\-\-sudo\fR]\fP"
@@ -495,9 +480,11 @@ It finds the Person Caller whose pickup key sshd accepted (see
 certifies that Caller's
 .B \-
 key for today as
-.B sign
+.B allow
 does, prints the certificate and writes one log line
-.RB ( cmd=[\(dqpickup\(dq] ).
+.RB ( cmd=[\(dqpickup\(dq] ),
+whatever the outcome: refused, locked, or a certificate that couldn't be
+made.
 While the Server is locked, or for a key no Caller holds as its pickup
 key, it prints nothing and exits 75; with any ssh command it is refused
 (77).
@@ -1031,6 +1018,8 @@ Exit 75.
 .TQ
 .BI "sign: can't record the certificate: " ERROR
 .TQ
+.BI "sign: " ERROR
+.TQ
 .BI "policy " PATH ": " ERROR
 .TQ
 .BI "enroll: '" HOST "' isn't a Host in the Inventory"
@@ -1125,11 +1114,7 @@ errors for
 .BR \-\-pickup ).
 Other usage errors, with the hint, exit 2:
 .TP
-.B sign needs NAME KEY
-.TQ
 .B enroll needs HOST
-.TQ
-.BI "'" NAME "' isn't a Caller name (letters, digits, . _ \-)"
 .TQ
 .B revoke needs NAME or \-\-all
 .TQ

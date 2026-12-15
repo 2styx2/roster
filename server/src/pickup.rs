@@ -46,19 +46,5 @@ fn serve(entry: &mut Entry) -> Result<String, Fail> {
         .ok_or_else(unknown)?;
     entry.caller = name.clone();
     let caller_key = caller.keys.get("-").ok_or_else(unknown)?;
-    if authority::until().is_none() {
-        let msg = "the Server is locked: an Admin runs `roster-server unlock`";
-        return Err((LOCKED as u8, msg.into()));
-    }
-    let file = authority::run_dir().join(format!("pickup-{}.pub", std::process::id()));
-    let cert = std::fs::write(&file, format!("{caller_key}\n"))
-        .map_err(|e| e.to_string())
-        .and_then(|_| authority::sign(name, None, &file))
-        .and_then(|c| {
-            let text = std::fs::read_to_string(&c).map_err(|e| e.to_string());
-            let _ = std::fs::remove_file(c);
-            text
-        });
-    let _ = std::fs::remove_file(&file);
-    cert.map_err(|e| (1, format!("pickup: {e}")))
+    authority::certify(name, None, caller_key)
 }

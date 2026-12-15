@@ -18,7 +18,6 @@ commands (Admin: run as the service user):
   unlock         unlock the vault for 12 h and make the day's CA
   lock           destroy the day's CA and lock the vault
   status [--json]  locked or unlocked, until when, Callers today
-  sign NAME KEY  certify KEY as Caller NAME until the vault locks
   allow NAME --key FILE [--pickup FILE] [--scope S,...] [--sudo]
                  add or change a Caller and certify its key for today;
                  --pickup: a Person Caller's pickup key, which fetches

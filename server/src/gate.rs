@@ -79,10 +79,7 @@ fn serve(entry: &mut Entry) -> Result<u8, Fail> {
     let (name, account) = identity()?;
     entry.caller = name.clone();
     entry.account = account;
-    if authority::until().is_none() {
-        let msg = "the Server is locked: an Admin runs `roster-server unlock`";
-        return Err((authority::LOCKED as u8, msg.into()));
-    }
+    authority::require_unlocked()?;
     let policy = policy::load().map_err(|e| (1, e))?;
     let caller = policy
         .callers

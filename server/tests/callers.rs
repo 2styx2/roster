@@ -325,7 +325,7 @@ fn revoke_all_replaces_the_ca_and_keeps_the_vault_session() {
     let bw = std::fs::read_to_string(s.home.join("bw.log")).unwrap();
     assert!(!bw.contains("lock --nointeraction"), "{bw}");
     assert!(s.home.join(".fake-keyring/roster:bw-session").exists());
-    let out = s.server(&["sign", "pat", &k]);
+    let out = s.server(&["allow", "pat", "--key", &k, "--scope", "dev"]);
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert!(signer(&cert).contains(&fp(&run.join("ca.pub"))));
     assert!(

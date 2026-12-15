@@ -235,7 +235,8 @@ fn allow(
         return Ok(());
     }
     println!("{line}");
-    println!("{}", authority::sign(name, None, file)?.display());
+    let cert = authority::sign(name, None, file).unwrap_or_else(|(c, m)| fail(c.into(), m));
+    println!("{}", cert.display());
     Ok(())
 }
 

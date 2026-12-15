@@ -185,6 +185,24 @@ fn pickup_gives_the_locked_code_while_locked_and_after_revoke() {
 }
 
 #[test]
+fn every_pickup_is_logged_even_when_signing_fails() {
+    let s = server("server-pickup-log", false);
+    let (_, pickup_pub) = allow_pat(&s);
+    // A CA ssh-keygen can't sign with: the request fails, and is logged.
+    let run = PathBuf::from("/dev/shm/roster-t-server-pickup-log");
+    std::fs::write(run.join("ca"), "not a key\n").unwrap();
+    let out = pickup(&s, &pickup_pub, "");
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    assert!(out.stdout.is_empty());
+    let journal = read(&s, "journal");
+    let line = journal.lines().last().unwrap_or_default();
+    assert!(
+        line.contains("caller=pat") && line.contains(" exit=1 ") && line.contains("reason="),
+        "{journal}"
+    );
+}
+
+#[test]
 fn a_pickup_key_can_do_nothing_else() {
     let s = server("server-pickup-only", false);
     let (caller_pub, pickup_pub) = allow_pat(&s);
