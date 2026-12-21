@@ -678,6 +678,14 @@ The arguments go to the Server as one JSON list on stdin, UTF-8 without a
 BOM, so no shell's quoting touches them on the way; exit codes and the
 locked line (75) are those of
 .BR roster\-remote .
+Its
+.B setup
+pins the Server's host key with
+.B ssh
+itself, not
+.BR ssh\-keyscan ,
+which in Windows' OpenSSH 9.5 gives up on a Server that offers the
+sntrup761 key exchange.
 Each shell parses the words first, as it does for any program:
 .RS
 .IP \(bu 2

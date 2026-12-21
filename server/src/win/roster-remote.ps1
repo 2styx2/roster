@@ -52,10 +52,16 @@ if ($a.Count -gt 0 -and $a[0] -ceq 'setup') {
 			restrict "$D/$k"
 		}
 	}
-	$keys = @(& (tool ssh-keyscan) -T 10 -p $port $server 2>$null | ForEach-Object {
-			$f = -split $_
-			if ($f.Count -ge 3 -and $f[0] -notlike '#*') { "roster-server $($f[1]) $($f[2])" }
-		})
+	# The host key from ssh itself, not ssh-keyscan: Windows' ssh-keyscan 9.5
+	# offers a key exchange it lacks (sntrup761) and gives up on any Server
+	# that offers it too. No user config, no login: only the key is kept.
+	$kh = "$D/known_hosts.new"
+	Remove-Item -Force -ErrorAction Ignore $kh
+	$null = & $ssh -F NUL -p $port -o BatchMode=yes -o ConnectTimeout=10 -o PreferredAuthentications=none `
+		-o HostKeyAlias=roster-server -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$kh" `
+		-o GlobalKnownHostsFile=NUL -o HashKnownHosts=no -o LogLevel=ERROR "roster-server@$server" exit 2>&1
+	$keys = @(if (Test-Path $kh) { Get-Content $kh | Where-Object { $_ -like 'roster-server *' } })
+	Remove-Item -Force -ErrorAction Ignore $kh
 	if (-not $keys) {
 		say "no ssh host key from $server port $port"
 		exit 1
