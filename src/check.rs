@@ -1,6 +1,8 @@
 //! `roster check [TARGET]`: for each Host, does its name resolve, does its
-//! port answer, and does a login work (for a Password Host: does its vault
-//! reference resolve)? One line per Host, or one JSON document.
+//! port answer, and does a login work with no prompt: with the Box key alone
+//! on a fresh connection, or for a Password Host, does its vault reference
+//! resolve? A Host that would ask for a password fails. One line per Host,
+//! or one JSON document.
 
 use crate::inventory::{Host, Inventory};
 use crate::{Fail, errors, vault};
@@ -12,16 +14,19 @@ use std::time::Duration;
 const CONNECT_TIMEOUT: u32 = 10;
 /// How long the port gets to answer.
 const PORT_TIMEOUT: Duration = Duration::from_secs(5);
-/// Why a `prompt` Password Host passes without its password being checked.
-const PROMPT: &str = "auth prompt: not checked here";
+/// Why a `prompt` Password Host fails: every login would ask for a password.
+const PROMPT: &str =
+    "asks for a password (auth: prompt): enroll a key or put the password in the vault";
+/// A Password Host passes, but says it has no key.
+const VAULT: &str = "no key: password from the vault";
 
 /// How a Host's login is checked.
 enum Auth {
-    /// `ssh -o BatchMode=yes HOST exit`.
+    /// `ssh HOST exit` with the key alone, no prompt, no shared connection.
     Login,
     /// A Password Host's vault reference, already resolved (or not).
     Vault(Result<(), String>),
-    /// A Password Host that would ask on the terminal: not checked.
+    /// A Password Host that would ask on the terminal: fails.
     Prompt,
 }
 
@@ -67,8 +72,9 @@ fn one(host: &Host, auth: &Auth) -> Report {
     }
     let (failed, note) = match auth {
         Auth::Login => (login(host).err().map(|e| ("login", e)), None),
-        Auth::Vault(r) => (r.as_ref().err().map(|e| ("vault", e.clone())), None),
-        Auth::Prompt => (None, Some(PROMPT)),
+        Auth::Vault(Ok(())) => (None, Some(VAULT)),
+        Auth::Vault(Err(e)) => (Some(("vault", e.clone())), None),
+        Auth::Prompt => (Some(("auth", PROMPT.to_string())), None),
     };
     Report { failed, note }
 }
@@ -78,11 +84,15 @@ fn first_line(msg: &str) -> String {
     msg.lines().next().unwrap_or_default().to_string()
 }
 
-/// Log in with no prompt and run `exit 0`, which sh, cmd and PowerShell all
-/// have; on failure, why, in one line.
+/// Log in with the key alone and no prompt, and run `exit 0`, which sh, cmd
+/// and PowerShell all have; on failure, why, in one line. `ControlPath=none`:
+/// a shared connection left open by an earlier password login would pass
+/// without proving the key works.
 fn login(host: &Host) -> Result<(), String> {
     let out = crate::remote::command("ssh")
         .args(["-o", "BatchMode=yes"])
+        .args(["-o", "ControlPath=none"])
+        .args(["-o", "PreferredAuthentications=publickey"])
         .args(["-o", &format!("ConnectTimeout={CONNECT_TIMEOUT}")])
         .args([&host.name, "exit 0"])
         .stdin(Stdio::null())
