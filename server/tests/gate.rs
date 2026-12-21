@@ -42,7 +42,7 @@ const ITEMS: &str = concat!(
 /// What the gate gives roster is HOME and PATH only, so the fakes take
 /// their settings from `$HOME/fake.env`: wrappers in HOME/bin source it
 /// and run roster's fakes (the real ssh-keygen stays on PATH).
-const FAKES: &[&str] = &["ssh", "curl", "bw", "keyctl", "sudo"];
+const FAKES: &[&str] = &["ssh", "curl", "bw", "keyctl", "sudo", "getent"];
 
 /// A Server's service user: the Inventory and the policy in their fixed
 /// places, unlocked (a CA and an `until` in the run dir), the vault session
@@ -704,6 +704,24 @@ fn the_gate_refuses_everything_while_the_server_is_in_a_scope() {
     let out = gate(&s, r#"["ls"]"#);
     assert_eq!((out.code, &*out.stdout), (77, ""), "{}", out.stderr);
     assert!(out.stderr.contains("Mesh"), "{}", out.stderr);
+}
+
+#[test]
+fn a_host_whose_dns_name_resolves_to_the_server_is_the_server() {
+    let s = server("server-gate-self-dns", "app-dev/admin");
+    s.write(
+        ".config/roster/roster.yml",
+        "groups:\n  dev:\n    hosts:\n      box-a: {ip: 10.0.0.5, user: admin}\n      \
+         box-c: {ip: box-c.lab.example, user: admin}\n",
+    );
+    // Resolving elsewhere: fine.
+    s.write("ahosts", "box-c.lab.example 10.0.0.77\n");
+    assert_eq!(gate(&s, r#"["ls"]"#).code, 0);
+    // Resolving to one of the Server's own addresses: refused.
+    s.write("ahosts", "box-c.lab.example 192.0.2.10\n");
+    let out = gate(&s, r#"["ls"]"#);
+    assert_eq!((out.code, &*out.stdout), (77, ""), "{}", out.stderr);
+    assert!(out.stderr.contains("box-c"), "{}", out.stderr);
 }
 
 #[test]

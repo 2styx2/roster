@@ -172,6 +172,8 @@ const DOCUMENTED: &[&str] = &[
     "Person Callers stay out too",
     ".B closed\n(after",
     "revoke \\-\\-all: can't shut pickup: run `roster\\-server lock`",
+    "getent ahosts",
+    "through NAT or a\nport forward can't be told from another machine's",
     // printed on success
     ".BI \"roster\\-server: unlocked until \" TIME",
     "\"roster\\-server: locked\"",

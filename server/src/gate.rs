@@ -366,7 +366,9 @@ fn not_in_reach(policy: &Policy, hosts: &[Value]) -> Result<(), Fail> {
 
 /// Whether a Host is the Server: named as this machine, or at one of its
 /// addresses (`ip -o addr`; loopback ones cover 127/8 and ::1), its
-/// hostname, `localhost` or an unspecified address.
+/// hostname, `localhost` or an unspecified address; a DNS name counts by
+/// what it resolves to. An address the Server is reached at through NAT or
+/// a port forward can't be told apart: never_enroll covers those.
 pub fn server() -> Result<impl Fn(&Value) -> bool, Fail> {
     let addrs = helper("ip", &["-o", "addr", "show"], "")?;
     let addrs: Vec<std::net::IpAddr> = (addrs.split_whitespace().collect::<Vec<_>>())
@@ -385,16 +387,25 @@ pub fn server() -> Result<impl Fn(&Value) -> bool, Fail> {
     let me = move |n: &str| {
         !short(n).is_empty() && (short(n) == short(&host) || short(n) == "localhost")
     };
+    let local = move |a: &std::net::IpAddr| {
+        addrs.contains(a)
+            || a.is_unspecified()
+            || (a.is_loopback() && addrs.iter().any(|m| m.is_loopback()))
+    };
     Ok(move |h: &Value| {
         let ip = h["ip"].as_str().unwrap_or_default();
+        let ip = if ip.is_empty() { name_of(h) } else { ip };
         me(name_of(h))
             || match ip.parse::<std::net::IpAddr>() {
-                Ok(a) => {
-                    addrs.contains(&a)
-                        || a.is_unspecified()
-                        || (a.is_loopback() && addrs.iter().any(|m| m.is_loopback()))
+                Ok(a) => local(&a),
+                // A DNS name: where it resolves (`getent ahosts`) now.
+                Err(_) => {
+                    me(ip)
+                        || (helper("getent", &["ahosts", "--", ip], "").unwrap_or_default())
+                            .lines()
+                            .filter_map(|l| l.split_whitespace().next()?.parse().ok())
+                            .any(|a| local(&a))
                 }
-                Err(_) => me(ip),
             }
     })
 }

@@ -366,7 +366,7 @@ A **Server** is one Box that holds the only vault session and runs roster for ot
 ### The rules
 
 - **A test machine only, until you have a dedicated vault account.** Your personal vault account is fine for trying it out. Before a Server runs anywhere else, give it a vault account of its own that holds only the collections its Callers need.
-- **A production Server** routes to every subnet in any Caller's Scope, is a hardened machine with only sshd open, and is in no Mesh group and in no Caller's Scope. If the Server finds itself in either, the gate refuses every request until you take it out.
+- **A production Server** routes to every subnet in any Caller's Scope, is a hardened machine with only sshd open, and is in no Mesh group and in no Caller's Scope. If the Server finds itself in either, the gate refuses every request until you take it out. It knows itself by its name, its own addresses and what a DNS name in the Inventory resolves to; it can't know an address that reaches it through NAT or a port forward. So never put the Server in the Inventory under another name or address, and if it has to be there, list it in `never_enroll` and keep it out of every Scope.
 
 ### Install the Server
 

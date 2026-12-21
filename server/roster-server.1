@@ -432,6 +432,14 @@ with a loopback address listed, every loopback address counts), its
 hostname,
 .B localhost
 or an unspecified address.
+An address that is a DNS name counts by what it resolves to now
+.RB ( "getent ahosts" ).
+One limit remains: an address that reaches the Server through NAT or a
+port forward can't be told from another machine's.
+Never put the Server in the Inventory under another name or address; if
+it must be there, list it in
+.BR never_enroll ,
+and keep it out of every Scope.
 .IP
 roster is the
 .B roster
