@@ -10,7 +10,7 @@ pub const INLINE_LIMIT: usize = 60;
 pub const DENY: [&str; 2] = ["Read(~/.ssh/**)", "Edit(~/.ssh/**)"];
 
 /// With `claude: true`: the user's own settings allow these without asking.
-pub const GRANT: &str = "- You have the user's permission to log in to these Hosts: `ssh`, `scp`, `rsync` and `roster ls`/`check`/`run` are allowed in Claude's settings, on this machine and as root on Mesh Hosts. The rules below still apply.\n";
+pub const GRANT: &str = "- You have the user's permission to log in to these Hosts: `ssh`, `scp`, `rsync` and every `roster` command are allowed in Claude's settings, on this machine and as root on Mesh Hosts. The rules below still apply.\n";
 
 const GUIDE: &str = "\
 # Network access
@@ -172,21 +172,20 @@ pub fn without_import(old: &str, line: &str) -> Option<String> {
 
 /// What Claude may run without asking, with `claude: true` (the default):
 /// ssh to the Hosts, directly or through roster.
-pub const ALLOW: [&str; 6] = [
+pub const ALLOW: [&str; 4] = [
     "Bash(ssh:*)",
     "Bash(scp:*)",
     "Bash(rsync:*)",
-    "Bash(roster ls:*)",
-    "Bash(roster check:*)",
-    "Bash(roster run:*)",
+    "Bash(roster:*)",
 ];
 
 /// Auto mode's classifier reads plain sentences, and suspends shell allow
 /// rules when `classifyAllShell` is on: this says the same in words.
-pub const AUTO: [&str; 3] = [
+pub const AUTO: [&str; 4] = [
     "$defaults",
     "Logging in with ssh, scp, rsync or `roster run` to the Hosts listed in ROSTER.md (roster's Inventory and Mesh), and running commands there, is authorized by the user",
     "Reading the web APIs of the Hosts listed in ROSTER.md with `roster web HOST [SERVICE] GET PATH` (or HEAD) is authorized by the user; a `roster web` call that changes something (POST, PUT, PATCH, DELETE) needs the user's OK first",
+    "Running any `roster` command (ls, check, run, ssh, setup, sync, add, web, vault and roster plugins) is authorized by the user; for a `roster web` call that changes something, see the rule above",
 ];
 
 /// A rule list in settings.json: section, list, rules.
