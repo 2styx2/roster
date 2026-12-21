@@ -19,6 +19,7 @@ roster \- know your network: list and reach the Hosts in roster.yml
 .IR FILE ]
 .B setup
 .RB [ \-\-undo ]
+.RB [ \-\-no\-mesh ]
 .RB [ \-\-dry\-run ]
 .RB [ \-v ]
 .br
@@ -669,6 +670,19 @@ or
 .BR "would record the host key of " \fIHOST\fP " and install the Box key" .
 It runs no ssh\-keyscan and contacts a Host only with the read-only probe,
 and only when its host key is already recorded.
+.IP
+.B \-\-no\-mesh
+skips step 8 on every Host: the Box key is installed and the Box files are
+written as usual, but no Mesh key, Mesh line, Mesh config or
+.I ~/ROSTER.md
+is made, changed or removed on any Host, even in a
+.B "mesh: true"
+group, so a Mesh another Box made stays byte for byte as it is.
+With
+.B \-\-dry\-run
+the plan lists only the other changes; with
+.B \-\-undo
+each Host loses only this Box's key line, and the Box files go as usual.
 .PP
 Every file is written atomically: to a temporary file in the same
 directory, flushed to disk, then renamed into place, so an interrupted run
@@ -758,6 +772,10 @@ reads each Host and lists what would go, as
 and
 .BI "would remove " PATH\fR,
 and changes nothing.
+.PP
+.B setup \-\-undo \-\-no\-mesh
+leaves every Mesh on the Hosts as it is and removes only this Box's key
+line from each Host, then the Box files.
 .RE
 .TP
 .B sync
@@ -1446,10 +1464,29 @@ is refused, since stdin carries the Login.
 .TP
 .BI \-H " HEADER"
 Add a request header; repeatable.
+It goes to curl in the stdin config
+.RB ( "header = ..." ),
+never in curl's argv.
 .TP
 .B \-k
 Don't verify the TLS certificate, as for a service with
 .BR "verify: false" .
+.TP
+.B \-\-stdin
+Read the body and headers from stdin as one JSON object,
+.BR "{\(dqbody\(dq: " \fIBODY\fP ", \(dqheaders\(dq: [" \fIHEADER\fP ", ...]}"
+(both optional; anything else is the usage error
+.BI "\-\-stdin: " ERROR ,
+exit 2), instead of
+.B \-d
+and
+.BR \-H ,
+so neither appears in roster's argv either;
+.BR roster\-server (1)'s
+gate calls web this way.
+A body read so is always text: a leading
+.B @
+names no file.
 .RE
 .TP
 .B help plugins

@@ -217,21 +217,38 @@ fn a_body_headers_and_insecure_tls_reach_curl() {
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert_eq!(
         calls(&s),
-        [argv(&[
-            "-k",
-            "-H",
-            "Accept: application/json",
-            "-H",
-            "X-Trace: 1",
-            "-X",
-            "PUT",
-            "https://10.0.0.5:8443/v1/x"
-        ])]
+        [argv(&["-k", "-X", "PUT", "https://10.0.0.5:8443/v1/x"])],
+        "headers and body never reach curl's argv"
+    );
+    let config = format!(
+        "user = \"ops:{PASSWORD}\"\nheader = \"Accept: application/json\"\nheader = \"X-Trace: 1\"\n\
+         data-raw = \"{{\\\"name\\\": \\\"a\\\\\\\"b\\\"}}\"\n"
     );
     assert_eq!(
         read(&s, "curl.stdin"),
-        format!("user = \"ops:{PASSWORD}\"\ndata-raw = \"{{\\\"name\\\": \\\"a\\\\\\\"b\\\"}}\"\n"),
+        config,
         "a literal body goes in the config, so @ in it is never a file"
+    );
+    // --stdin: the same body and headers as JSON on roster's stdin, so they
+    // never reach roster's argv either.
+    std::fs::remove_file(s.home.join("curl.stdin")).unwrap();
+    std::fs::remove_file(s.home.join("curl.parent")).unwrap();
+    s.write(
+        "request.json",
+        &serde_json::json!({"body": "{\"name\": \"a\\\"b\"}", "headers": ["Accept: application/json", "X-Trace: 1"]})
+            .to_string(),
+    );
+    let run = format!(
+        "exec '{}' web --stdin -k box-a api PUT /v1/x <request.json",
+        common::bin("roster").display()
+    );
+    let out = s.run(std::path::Path::new("/bin/sh"), &["-c", &run]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(read(&s, "curl.stdin"), config);
+    let parent = read(&s, "curl.parent").replace('\0', " ");
+    assert!(
+        !parent.contains("Trace") && !parent.contains("name"),
+        "{parent}"
     );
 }
 

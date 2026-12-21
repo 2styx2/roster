@@ -41,7 +41,7 @@ commands:
   ls [--json] [--long] [FILTER]
                  list Hosts: name, group, address, access, title;
                  FILTER: names, groups, types or products, comma-separated
-  setup [--dry-run] [-v]
+  setup [--no-mesh] [--dry-run] [-v]
                  make this Box's key; write the ssh config for the Hosts and,
                  next to roster.yml, ROSTER.md and the Claude files; install
                  the Box key on each Enrolled Host (vault password, once);
@@ -49,11 +49,12 @@ commands:
                  each other; --dry-run prints the plan (SOURCE -> PEER, and
                  each Host's changes) and changes nothing; routine skips
                  (unreviewed, Password, Windows) are one summary line, -v
-                 lists each
-  setup --undo [--dry-run]
+                 lists each; --no-mesh takes no Mesh step on any Host
+  setup --undo [--no-mesh] [--dry-run]
                  remove what setup put on the Hosts (this Box's Mesh, then
                  its key line) and the Box (ssh config, Include, known_hosts,
-                 ROSTER.md and Claude entries); the Box key is kept
+                 ROSTER.md and Claude entries); the Box key is kept;
+                 --no-mesh leaves every Mesh and removes only the key line
   sync           import new `HOST ssh` items from Bitwarden into roster.yml
                  (when unlocked), then rewrite the Box files from roster.yml
                  (ssh config, Include, ROSTER.md, Claude files) and nothing
@@ -74,11 +75,12 @@ commands:
   check [--json] [TARGET]
                  per Host: DNS, port, then a BatchMode ssh login (a Password
                  Host: its auth resolves); one line each; exit 1 on a failure
-  web [-k] [-d BODY] [-H HEADER]... HOST [SERVICE] METHOD PATH
+  web [-k] [-d BODY] [-H HEADER]... [--stdin] HOST [SERVICE] METHOD PATH
                  call a Host's web API with curl and the service's Login,
                  which goes to curl on stdin (login: token first POSTs it
                  as JSON for a token); exit 1 if the HTTP status is 400 or
-                 more
+                 more; --stdin reads the body and headers from stdin as
+                 JSON, {\"body\": B, \"headers\": [H]}, never argv
   vault unlock   unlock Bitwarden for 12 h (session key in the kernel keyring)
   vault lock     lock Bitwarden and forget the session key
   help plugins   how `roster NAME` runs a roster-NAME plugin from PATH
@@ -145,6 +147,7 @@ fn run() -> Result<(), Fail> {
     let mut action = None; // `vault unlock|lock`
     let mut dry_run = false; // `setup --dry-run`
     let mut undo = false; // `setup --undo`
+    let mut no_mesh = false; // `setup --no-mesh`
     let mut sudo = false; // `run --sudo`
     let mut web = web::Args::default();
     let mut add = add::Args::default();
@@ -175,8 +178,10 @@ fn run() -> Result<(), Fail> {
                 }
             }
             Short('k') if command.as_deref() == Some("web") => web.insecure = true,
+            Long("stdin") if command.as_deref() == Some("web") => web.stdin = true,
             Long("dry-run") if command.as_deref() == Some("setup") => dry_run = true,
             Long("undo") if command.as_deref() == Some("setup") => undo = true,
+            Long("no-mesh") if command.as_deref() == Some("setup") => no_mesh = true,
             Short('v') | Long("verbose") if command.as_deref() == Some("setup") => {
                 setup::set_verbose(true)
             }
@@ -264,7 +269,7 @@ fn run() -> Result<(), Fail> {
         }
         Some("setup") => {
             let inventory = open(config)?;
-            setup::run(&inventory, dry_run, undo)
+            setup::run(&inventory, dry_run, undo, no_mesh)
         }
         Some("add") => add::run(open(config)?, add),
         Some("sync") => {
