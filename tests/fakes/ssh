@@ -19,7 +19,8 @@
 # unless -o PubkeyAuthentication=no is given or a
 # `nokey` file is there. Without BatchMode=yes, the Host's `password` file
 # logs in when $SSH_ASKPASS prints it. A `mute` file there makes it exit 0
-# having run and printed nothing. Then the remote command runs with sh
+# having run and printed nothing; an `rcfail` one starts the remote shell
+# with status 1. Then the remote command runs with sh
 # in that HOME (after a `--`), stdin passed through, with FAKE_SSH_HOST set to
 # NAME; ssh's own environment is appended to $HOME/ssh-hosts.env first.
 echo "$*" >>"$HOME/ssh.log"
@@ -66,15 +67,27 @@ if [ -n "$FAKE_HOSTS" ]; then
   fi
   [ -e "$dir/mute" ] && exit 0
   # A `powershell` file there: a Windows Host's shell, which has `exit` but
-  # no `true` (and no sh for remote scripts).
+  # no `true` (and no sh for remote scripts). roster-server enroll's
+  # `powershell ... -EncodedCommand CODE` is appended to $FAKE_HOSTS/NAME.ps
+  # and run by pwsh (its own files outside the Host), if there is one.
   if [ -e "$dir/powershell" ]; then
-    [ "$*" = exit ] && exit 0
+    case "$*" in exit | "exit "*) exit 0 ;; esac
+    case "$*" in "powershell -NoProfile -NonInteractive -EncodedCommand "*)
+      echo "$*" >>"$FAKE_HOSTS/$name.ps"
+      cd "$dir" || exit 255
+      p=$FAKE_HOSTS/.pwsh
+      HOME=$dir XDG_CACHE_HOME=$p XDG_DATA_HOME=$p XDG_CONFIG_HOME=$p POWERSHELL_TELEMETRY_OPTOUT=1 \
+        POWERSHELL_UPDATECHECK=Off exec pwsh -NoProfile -NonInteractive -EncodedCommand "${*##* }" ;;
+    esac
     echo "    + FullyQualifiedErrorId : CommandNotFoundException" >&2
     exit 1
   fi
   cd "$dir" || exit 255
   env >>"$HOME/ssh-hosts.env"
-  HOME=$dir FAKE_SSH_HOST=$name exec sh -c "$*"
+  # An `rcfail` file: the login shell's rc file left status 1, as a bare
+  # `exit` would then return.
+  rc=true && [ -e "$dir/rcfail" ] && rc=false
+  HOME=$dir FAKE_SSH_HOST=$name exec sh -c "$rc; $*"
 fi
 if [ -n "$FAKE_SSH_ASKPASS" ]; then
   env >"$HOME/ssh.env"

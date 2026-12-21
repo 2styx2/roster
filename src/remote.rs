@@ -109,8 +109,9 @@ pub fn accepts_key(host: &str) -> bool {
             "-o",
             "ControlMaster=no",
             host,
-            // Every shell has `exit`; PowerShell and cmd have no `true`.
-            "exit",
+            // Every shell has `exit`; PowerShell and cmd have no `true`. `exit 0`, as
+            // a bare `exit` returns the status a login shell's rc file left.
+            "exit 0",
         ])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())

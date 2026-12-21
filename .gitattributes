@@ -1,0 +1,4 @@
+# A Windows Caller's files keep their line ends on every checkout: Git
+# Bash's roster-remote is sh (LF), cmd wants CRLF.
+server/src/win/roster-remote eol=lf
+server/src/win/*.cmd eol=crlf

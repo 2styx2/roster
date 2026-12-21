@@ -1,0 +1,5 @@
+#!/bin/sh
+# Fake logger (the journal): appends its argv to $HOME/logger.args and each
+# line it reads on stdin to $HOME/journal.
+echo "$*" >>"$HOME/logger.args"
+cat >>"$HOME/journal"

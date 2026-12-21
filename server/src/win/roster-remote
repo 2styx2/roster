@@ -1,0 +1,5 @@
+#!/bin/sh
+# roster-remote: written by roster-server enroll; --undo removes it.
+# For Git Bash on Windows: runs roster-remote.ps1 beside it with Windows'
+# own PowerShell and OpenSSH, with no MSYS path conversion of the arguments.
+MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' exec powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(cygpath -w "$0").ps1" "$@"

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Fake journalctl: appends its argv to $HOME/journalctl.args and prints what
+# the fake logger wrote to $HOME/journal.
+echo "$*" >>"$HOME/journalctl.args"
+cat "$HOME/journal" 2>/dev/null
+exit 0

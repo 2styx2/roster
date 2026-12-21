@@ -1,6 +1,14 @@
+# roster and roster-server: one workspace, one version, one Cargo.lock.
+[workspace]
+members = ["server"]
+default-members = [".", "server"]
+
+[workspace.package]
+version = "0.8.0"
+
 [package]
 name = "roster"
-version = "0.7.13"
+version.workspace = true
 edition = "2024"
 rust-version = "1.85"
 license = "Apache-2.0"

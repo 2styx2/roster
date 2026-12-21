@@ -87,7 +87,7 @@ fn setup_installs_the_box_key_with_the_vault_password_once() {
 }
 
 /// A Windows Host labelled only `type: windows` (no `os: windows`) that
-/// already takes the key: the probe is `exit`, which PowerShell has, so it
+/// already takes the key: the probe is `exit 0`, which PowerShell has, so it
 /// counts as done; nothing is installed.
 #[test]
 fn a_host_whose_shell_lacks_true_but_takes_the_key_is_done() {
@@ -124,6 +124,25 @@ fn a_host_whose_shell_lacks_true_but_takes_the_key_is_done() {
     let out = s.roster(&["setup"]);
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert!(!out.stderr.contains("Mesh: "), "{}", out.stderr);
+}
+
+/// A Host whose login shell's rc file leaves status 1 (say `[[ -n $PS1 ]] ||
+/// return` on a non-interactive login) and that already takes the key: the
+/// probe is `exit 0`, not a bare `exit`, so it counts as done and setup asks
+/// for no password.
+#[test]
+fn a_host_whose_rc_file_leaves_a_failed_status_is_done() {
+    let s = sandbox("hosts-rcfail");
+    let b = host(&s, "box-b", "10.0.0.6");
+    host(&s, "box-c", "10.0.0.7");
+    assert_eq!(s.roster(&["setup"]).code, 0, "first run installs");
+    s.write("hosts/box-b/rcfail", "");
+    std::fs::remove_file(b.join("password")).unwrap();
+    let out = s.roster(&["setup"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(out.stdout, "", "a rerun has nothing to do");
+    assert!(!out.stderr.contains("box-b"), "{}", out.stderr);
+    assert_eq!(read(b.join(".ssh/authorized_keys")), BOX_LINE);
 }
 
 #[test]
@@ -304,7 +323,7 @@ fn dry_run_prints_the_plan_and_changes_nothing() {
     assert!(out.stdout.ends_with(last), "{}", out.stdout);
     assert_eq!(
         read(s.home.join("ssh.log")),
-        "-o BatchMode=yes -o ControlMaster=no box-b exit\n",
+        "-o BatchMode=yes -o ControlMaster=no box-b exit 0\n",
         "only the read-only probe, and only where the host key is known"
     );
     assert_eq!(read(s.home.join("ssh-keyscan.log")), "");

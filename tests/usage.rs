@@ -8,6 +8,7 @@ fn dash_h_prints_usage_and_exits_0() {
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert!(out.stdout.starts_with("usage: roster"), "{}", out.stdout);
     assert!(out.stdout.contains("ls [--json]"), "{}", out.stdout);
+    assert!(out.stdout.contains("setup [--no-mesh]"), "{}", out.stdout);
 }
 
 /// Bare `roster` prints usage, like `-h`; the picker is `roster pick`. No
@@ -42,7 +43,7 @@ fn version_prints_the_version_and_exits_0() {
     for args in [&["--version"][..], &["-V"], &["version"]] {
         let out = s.roster(args);
         assert_eq!(out.code, 0, "{args:?}: {}", out.stderr);
-        assert_eq!(out.stdout, "roster 0.7.13\n", "{args:?}");
+        assert_eq!(out.stdout, "roster 0.8.0\n", "{args:?}");
     }
 }
 

@@ -236,8 +236,15 @@ const DOCUMENTED: &[&str] = &[
     "deleted by hand",
     ".B setup \\-\\-undo \\-\\-dry\\-run",
     "Mesh cleanup failed",
+    // setup --no-mesh (ticket #67)
+    ".RB [ \\-\\-no\\-mesh ]",
+    ".B setup \\-\\-undo \\-\\-no\\-mesh",
+    "skips step 8 on every Host",
     // web (ticket #18)
     ".BI \"web \" \"HOST \"",
+    ".B \\-\\-stdin\nRead the body and headers from stdin as one JSON object",
+    "never in curl's argv",
+    ".BI \"\\-\\-stdin: \" ERROR",
     "curl (1)",
     "stay on the service's origin",
     "\\-K \\-",

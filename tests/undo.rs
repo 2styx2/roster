@@ -436,3 +436,39 @@ fn undo_removes_a_legacy_quoted_include_too() {
     assert_eq!(s.roster(&["setup", "--undo"]).code, 0);
     assert_eq!(read(s.home.join(".ssh/config")), mine);
 }
+
+/// `--undo --no-mesh`: this Box's key line and Box files go; every Mesh
+/// stays as it is, this Box's included.
+#[test]
+fn undo_no_mesh_removes_the_key_line_and_box_files_but_no_mesh() {
+    let s = sandbox("undo-no-mesh");
+    let [b, c, ops] = hosts_up(&s);
+    assert_eq!(s.roster(&["setup"]).code, 0);
+    let mesh: Vec<_> = [&b, &c]
+        .iter()
+        .flat_map(|h| snapshot(h))
+        .filter(|(p, _)| !p.ends_with("authorized_keys"))
+        .collect();
+    let peer_lines = |h: &Path| read(h.join(".ssh/authorized_keys")).replace(BOX_LINE, "");
+    let before = [peer_lines(&b), peer_lines(&c)];
+    assert!(
+        before[1].contains("roster-mesh:box-b@box-a"),
+        "{}",
+        before[1]
+    );
+
+    let out = s.roster(&["setup", "--undo", "--no-mesh"]);
+    assert_eq!(out.code, 0, "{}\n{}", out.stdout, out.stderr);
+    assert_eq!(read(ops.join(".ssh/authorized_keys")), "");
+    assert_eq!([peer_lines(&b), peer_lines(&c)], before);
+    assert!(!read(b.join(".ssh/authorized_keys")).contains(BOX_LINE));
+    let after: Vec<_> = [&b, &c]
+        .iter()
+        .flat_map(|h| snapshot(h))
+        .filter(|(p, _)| !p.ends_with("authorized_keys"))
+        .collect();
+    assert_eq!(after, mesh, "the Mesh stays byte for byte");
+    assert!(!s.home.join(".ssh/config.d/roster").exists());
+    assert!(!s.home.join("ROSTER.md").exists());
+    assert!(!out.stdout.contains("Mesh"), "{}", out.stdout);
+}
