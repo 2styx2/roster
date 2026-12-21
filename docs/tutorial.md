@@ -375,9 +375,12 @@ On the Server, as a user who may sudo:
 ```sh
 git clone https://github.com/2styx2/roster ~/src/roster
 cd ~/src/roster
-make deps                       # also puts bw in ~/.local/bin
+sh scripts/deps.sh              # system packages (make too) and bw in ~/.local/bin
+command -v cargo || curl -fsSL https://sh.rustup.rs | sh -s -- -y && . ~/.cargo/env   # Rust, to build
 sh scripts/server-install.sh    # copies bw to /usr/local/bin, where the service user finds it
 ```
+
+On a fresh machine `make` isn't there yet, so run `scripts/deps.sh` itself rather than `make deps`.
 
 The script makes the service user `roster-server` (home `/var/lib/roster-server`), installs roster and roster-server into `/usr/local`, and writes an sshd drop-in that applies to that user only. Every other user and sshd setting stays as it was. `sh scripts/server-install.sh --undo` removes all of it.
 
@@ -390,6 +393,8 @@ bw login                        # the Server's vault account
 roster-server unlock            # master password; the vault and the day's CA, for 12 h
 roster setup --no-mesh          # install the Server's key on the Hosts
 ```
+
+`bw login` prints a session key for that login. roster-server doesn't use it (`unlock` makes its own), so don't copy it anywhere, and clear the terminal if others can see it.
 
 Use `--no-mesh`, never plain `roster setup`, on the Server. Plain setup would build a second Mesh beside your own Box's and put the Server in it.
 
