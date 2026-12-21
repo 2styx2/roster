@@ -234,6 +234,12 @@ for Claude: how to use
 the rules (never ask for addresses or passwords, GET is fine, ask before
 changing anything), the exit codes, and only the Hosts in the Caller's
 Scope (more than 60: a line on how to list them).
+Text from the Inventory stays in its table cell: a control character (a
+line break among them) becomes a space, and
+.B \e
+and
+.B |
+are escaped, so a Host's title can't add a line or a rule.
 .TP
 .I ~/.claude/CLAUDE.md
 two lines on top, the mark

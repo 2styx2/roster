@@ -162,6 +162,7 @@ const DOCUMENTED: &[&str] = &[
     ".B ROSTER_SERVER_TEST_PATH",
     "AuthorizedPrincipalsCommand",
     "only a debug build reads them",
+    "so a Host's title can't add a line or a rule",
     // printed on success
     ".BI \"roster\\-server: unlocked until \" TIME",
     "\"roster\\-server: locked\"",

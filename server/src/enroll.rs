@@ -505,7 +505,16 @@ fn settings(old: Option<&str>, on: bool) -> (&'static str, String) {
 
 /// ROSTER-SERVER.md: how Claude uses the Server, and the Hosts in Scope.
 fn roster_server_md(name: &str, caller: &Caller, hosts: &[Value]) -> String {
-    let s = |h: &Value, k: &str| h[k].as_str().unwrap_or_default().replace('|', "\\|");
+    // Inventory text stays inside its cell: no control character (a line
+    // break would start new Markdown), `\` and `|` escaped.
+    let s = |h: &Value, k: &str| {
+        let text = h[k].as_str().unwrap_or_default();
+        let text: String = text
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        text.replace('\\', "\\\\").replace('|', "\\|")
+    };
     let mut inside: Vec<&Value> = (hosts.iter())
         .filter(|h| caller.reaches(&s(h, "name"), &s(h, "group")))
         .collect();
