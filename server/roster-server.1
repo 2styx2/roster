@@ -926,6 +926,17 @@ empty
 and
 .I pickup_keys
 files and an empty revocation list.
+roster runs under the gate's fixed PATH, so when
+.B bw
+is only in the installing user's
+.I ~/.local/bin
+(where
+.B make deps
+puts it), the script copies it to
+.IR /usr/local/bin/bw ,
+and
+.B \-\-undo
+removes that copy (only one it made).
 It then writes the sshd drop-in
 .I /etc/ssh/sshd_config.d/roster\-server.conf
 (from
@@ -983,7 +994,9 @@ It is safe to run again, and ends with the next steps.
 .B sh scripts/server\-install.sh \-\-undo
 removes it all: the Server's key from the Hosts
 .RB ( "roster setup \-\-undo \-\-no\-mesh" ,
-when there is an Inventory), the day's CA, the drop-in, the service user
+when there is an Inventory), the day's CA, the copied
+.BR bw ,
+the drop-in, the service user
 and its home, and both binaries and man pages.
 .SH INVENTORY
 The Server's Inventory is

@@ -175,6 +175,7 @@ const DOCUMENTED: &[&str] = &[
     "getent ahosts",
     "through NAT or a\nport forward can't be told from another machine's",
     "roster web \\-\\-stdin",
+    ".IR /usr/local/bin/bw ,",
     // printed on success
     ".BI \"roster\\-server: unlocked until \" TIME",
     "\"roster\\-server: locked\"",

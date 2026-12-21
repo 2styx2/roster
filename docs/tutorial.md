@@ -375,9 +375,8 @@ On the Server, as a user who may sudo:
 ```sh
 git clone https://github.com/2styx2/roster ~/src/roster
 cd ~/src/roster
-make deps                                          # also puts bw in ~/.local/bin
-sudo install -m 755 ~/.local/bin/bw /usr/local/bin/bw   # where the service user finds it
-sh scripts/server-install.sh
+make deps                       # also puts bw in ~/.local/bin
+sh scripts/server-install.sh    # copies bw to /usr/local/bin, where the service user finds it
 ```
 
 The script makes the service user `roster-server` (home `/var/lib/roster-server`), installs roster and roster-server into `/usr/local`, and writes an sshd drop-in that applies to that user only. Every other user and sshd setting stays as it was. `sh scripts/server-install.sh --undo` removes all of it.

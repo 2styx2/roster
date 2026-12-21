@@ -100,7 +100,10 @@ jobs:
           snap >"$RUNNER_TEMP/before"
       - name: install, twice (a rerun changes nothing)
         run: |
+          ! command -v bw || exit 1   # the runner has none: make deps' place
+          install -D -m 755 tests/fakes/bw "$HOME/.local/bin/bw"
           sh scripts/server-install.sh
+          test -x /usr/local/bin/bw   # where the gate's PATH finds it
           sh scripts/server-install.sh >/dev/null
           . "$RUNNER_TEMP/snap.sh"; snap | diff "$RUNNER_TEMP/before" -
       - name: a Caller through the system sshd
@@ -135,6 +138,7 @@ jobs:
           sh scripts/server-install.sh --undo
           ! id roster-server || exit 1
           test ! -e /var/lib/roster-server
+          test ! -e /usr/local/bin/bw   # the copy the install made
           test ! -e /etc/ssh/sshd_config.d/roster-server.conf
           test -z "$(find /usr/local -name 'roster*')"
           . "$RUNNER_TEMP/snap.sh"; snap | diff "$RUNNER_TEMP/before" -

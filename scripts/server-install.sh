@@ -9,14 +9,15 @@
 # lingering so its run dir /run/user/UID exists, in systemd-journal to read
 # its log); roster and roster-server built and installed with `make install`
 # into /usr/local; its state files (an empty policy, sshd's principals and
-# pickup keys files, an empty revocation list); and the sshd drop-in
+# pickup keys files, an empty revocation list); bw copied into /usr/local/bin
+# when it's only in ~/.local/bin; and the sshd drop-in
 # server/sshd.conf as /etc/ssh/sshd_config.d/roster-server.conf, checked with
 # `sshd -T` to apply to that user, then sshd reloaded. Once the Inventory is
 # in place, a run also installs the Server's key on the Hosts with
 # `roster setup --no-mesh`. No other user and no other sshd setting changes.
 #
 # Undo: the Server's key off the Hosts (`roster setup --undo --no-mesh`),
-# the day's CA, the drop-in, the service user with its home, and the
+# the day's CA, the bw it copied, the drop-in, the service user with its home, and the
 # binaries and man pages from /usr/local.
 set -eu
 
@@ -56,6 +57,10 @@ if [ "${1:-}" = --undo ]; then
 		fi
 		as_svc roster-server lock >/dev/null 2>&1 || true
 		as_root rm -rf "/run/user/$(id -u "$user")/roster-server"
+		if as_root test -f "$state/bw-copied"; then
+			as_root rm -f "$prefix/bin/bw"
+			say "removed $prefix/bin/bw, which the install copied there"
+		fi
 	fi
 	if as_root test -f "$conf"; then
 		as_root rm -f "$conf"
@@ -105,6 +110,20 @@ as_svc sh -c 'cd "$1" && chmod 700 . &&
 	{ [ -f policy.json ] || echo "{\"callers\": {}, \"never_enroll\": []}" >policy.json; } &&
 	chmod 600 policy.json && touch principals pickup_keys &&
 	{ [ -f revoked.krl ] || ssh-keygen -q -k -f revoked.krl; }' sh "$state"
+
+# 3b. bw where roster finds it under the gate's fixed PATH
+#     (/usr/local/bin:/usr/bin:/bin): `make deps` puts it in ~/.local/bin.
+#     Marked, so --undo removes only a copy made here.
+if [ ! -x "$prefix/bin/bw" ] && [ ! -x /usr/bin/bw ]; then
+	bw=$(command -v bw || echo "$HOME/.local/bin/bw")
+	if [ -x "$bw" ]; then
+		as_root install -m 755 "$bw" "$prefix/bin/bw"
+		as_svc touch "$state/bw-copied"
+		say "copied $bw to $prefix/bin/bw, where the service user finds it"
+	else
+		say "no bw here: install it into $prefix/bin (make deps, then copy ~/.local/bin/bw)"
+	fi
+fi
 
 # 4. The sshd drop-in, for the service user only; kept only if sshd takes it
 #    and applies it to that user.
