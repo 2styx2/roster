@@ -86,14 +86,18 @@ pub fn command(parser: &mut lexopt::Parser) -> Result<(), String> {
         }
         return Ok(());
     }
-    if scope.is_empty() {
-        scope.push(callers::own_group("enroll", host, &hosts));
-    }
+    // A re-run keeps what isn't given again: Scope, sudo and web grants.
     let old = policy.callers.get(&name);
+    if scope.is_empty() {
+        match old {
+            Some(c) => scope.clone_from(&c.scope),
+            None => scope.push(callers::own_group("enroll", host, &hosts)),
+        }
+    }
     let mut caller = Caller {
         kind: Kind::Host,
         scope,
-        sudo,
+        sudo: sudo || old.is_some_and(|c| c.sudo),
         web: web || old.is_some_and(|c| c.web),
         keys: Default::default(),
         pickup: None,

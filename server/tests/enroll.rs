@@ -465,6 +465,33 @@ fn enroll_web_grants_web_and_a_rerun_keeps_it() {
 }
 
 #[test]
+fn a_rerun_without_flags_keeps_the_scope_and_sudo_and_scope_replaces_it() {
+    let s = server("server-enroll-rerun");
+    let h = host(&s, "app-dev");
+    let out = s.server(&["enroll", "app-dev", "--scope", "ops,box-b", "--sudo"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let md = read(h.join(".claude/ROSTER-SERVER.md"));
+    // Refreshing a Host Caller's files changes none of its grants.
+    let out = s.server(&["enroll", "app-dev"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(
+        out.stdout
+            .starts_with("enrolled app-dev: host, scope ops,box-b; "),
+        "{}",
+        out.stdout
+    );
+    let caller = &policy(&s)["callers"]["app-dev"];
+    assert_eq!(caller["scope"], serde_json::json!(["ops", "box-b"]));
+    assert_eq!(caller["sudo"], true);
+    assert_eq!(read(h.join(".claude/ROSTER-SERVER.md")), md);
+    // --scope says the whole Scope.
+    assert_eq!(s.server(&["enroll", "app-dev", "--scope", "dev"]).code, 0);
+    let caller = &policy(&s)["callers"]["app-dev"];
+    assert_eq!(caller["scope"], serde_json::json!(["dev"]));
+    assert_eq!(caller["sudo"], true);
+}
+
+#[test]
 fn refused_with_one_line() {
     let s = server("server-enroll-refused");
     for (name, why) in [

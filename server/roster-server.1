@@ -283,16 +283,21 @@ A Host Caller's Scope is its own group unless
 .B \-\-scope
 gives one (a group that reaches more than its own Hosts is refused, as
 for
-.BR allow );
+.BR allow ),
+or, when enroll runs again, the Scope the Caller already has;
 .B \-\-sudo
 grants
 .BR "run \-\-sudo" ;
 .B \-\-web
 grants
 .BR web ,
-and without it a
+and without them a
+.B sudo
+or
 .B web
-grant stays as it was (to take it away, set
+grant stays as it was (to take one away, set
+.B \(dqsudo\(dq: false
+or
 .B \(dqweb\(dq: false
 in the policy, or
 .B \-\-undo
