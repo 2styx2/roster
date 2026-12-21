@@ -25,7 +25,7 @@ commands (Admin: run as the service user):
   revoke NAME    block a Caller's keys at once and drop it from the policy;
                  an enrolled Host's files go (queued if it's unreachable)
   revoke --all   replace the day's CA: every certificate dies, the vault
-                 stays unlocked
+                 stays unlocked; pickup stays shut until push NAME or unlock
   enroll HOST [--scope S,...] [--sudo] [--web]
                  make a Linux Host a Host Caller over the Server's ssh:
                  Caller keys for its login and root, the pinned alias,
@@ -34,6 +34,7 @@ commands (Admin: run as the service user):
                  revoke it and remove only what enroll wrote there
   push HOST      give an enrolled Host today's certificates (unlock pushes
                  to every one), and run the queued cleanups
+  push NAME      after revoke --all: let Person Caller NAME pick up again
   ls [--json]    Callers: kind, Scope, flags, certificate
   log [NAME]     the gate's log, only NAME's requests when given
   version        print roster-server's version (also -V, --version)

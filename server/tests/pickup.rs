@@ -240,6 +240,30 @@ fn pickups_at_once_lose_no_caller_from_todays_count() {
 }
 
 #[test]
+fn after_revoke_all_pickup_stays_shut_until_push_name_or_unlock() {
+    let s = server("server-pickup-revoke-all", false);
+    let (_, pat) = allow_pat(&s);
+    let (kim_key, kim) = (key(&s, "kim"), key(&s, "kim-pickup"));
+    let allow = [
+        "allow", "kim", "--key", &kim_key, "--pickup", &kim, "--scope", "dev",
+    ];
+    assert_eq!(s.server(&allow).code, 0);
+    assert_eq!(s.server(&["revoke", "--all"]).code, 0);
+    for p in [&pat, &kim] {
+        let out = pickup(&s, p, "");
+        assert_eq!((out.code, out.stdout.as_str()), (75, ""), "{}", out.stderr);
+    }
+    // push NAME opens it again for that Person only, no master password.
+    let out = s.server(&["push", "pat"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(pickup(&s, &pat, "").code, 0);
+    assert_eq!(pickup(&s, &kim, "").code, 75);
+    // unlock (a new day) opens it for everyone.
+    assert_eq!(s.server(&["unlock"]).code, 0);
+    assert_eq!(pickup(&s, &kim, "").code, 0);
+}
+
+#[test]
 fn a_pickup_key_can_do_nothing_else() {
     let s = server("server-pickup-only", false);
     let (caller_pub, pickup_pub) = allow_pat(&s);

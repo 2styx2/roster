@@ -20,6 +20,14 @@ pub fn command(parser: &mut lexopt::Parser) -> Result<(), String> {
     }
     let name = name.ok_or("push needs HOST")?;
     let policy = callers::load();
+    if policy
+        .callers
+        .get(&name)
+        .is_some_and(|c| c.pickup.is_some())
+    {
+        authority::reopen(&name).unwrap_or_else(|(c, m)| fail(c.into(), m));
+        return Ok(());
+    }
     if !policy.callers.get(&name).is_some_and(Caller::enrolled) && !policy.cleanup.contains(&name) {
         fail(1, format!("push: '{name}' isn't an enrolled Host"));
     }

@@ -464,11 +464,14 @@ The `--sudo` and `--web` grants are off for every Caller until you give them, wi
 roster-server ls                 # Callers: kind, Scope, grants, certificate
 roster-server log app-dev        # what app-dev asked for, allowed or refused
 roster-server revoke app-dev     # blocked at once; its files come off the Host (queued if it's down)
-roster-server revoke --all       # every certificate dies; the vault stays unlocked: push and pickup reissue them
+roster-server revoke --all       # every certificate dies; the vault stays unlocked: push reissues them
+roster-server push pat           # after revoke --all: Person pat's pickup works again (the others' stays shut)
 roster-server lock               # the CA goes and the vault locks: nothing works until the next unlock
 ```
 
 A revoked key can never be allowed again: the Caller makes a new one.
+
+After `revoke --all`, Host Callers get a certificate from the new CA with `push HOST`. Person Callers' pickups stay shut (exit 75) until the next `unlock`, or until you `push NAME` for each Person you still trust, so a stolen pickup key can't fetch a certificate from the new CA.
 
 ### Changing the Inventory on the Server
 

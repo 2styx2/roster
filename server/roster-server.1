@@ -174,6 +174,12 @@ Destroy the day's CA, so every certificate dies at once, and make a new one
 good until the same vault session ends.
 The vault stays unlocked, so certificates are reissued (\fBallow\fP,
 \fBpush\fP) without the master password.
+Person Callers stay out too: their pickup answers 75 until the next
+.BR unlock ,
+or until
+.BI "push " NAME
+opens it again for that one Person (a stolen pickup key can't fetch a
+certificate from the new CA).
 While the Server is locked there is nothing to destroy and it stays locked.
 .TP
 .BI "enroll " HOST "\fR [\fP\-\-scope \fIS\fP,...\fR] [\fP\-\-sudo\fR] [\fP\-\-web\fR]\fP"
@@ -331,6 +337,13 @@ Prints
 Exit 1 if
 .I HOST
 isn't an enrolled Host or wasn't done, 75 while the Server is locked.
+.TP
+.BI "push " NAME
+For a Person Caller (one with a pickup key): after
+.BR "revoke \-\-all" ,
+let its pickup fetch a certificate again, for that Person only; prints
+.BI "reopened " NAME ": its pickup works until " TIME\fR.\fP
+75 while the Server is locked.
 .TP
 .BR ls " [" \-\-json ]
 List the Callers, one per line:
@@ -1061,6 +1074,8 @@ Exit 75.
 .TQ
 .B revoke \-\-all: every certificate is dead, but no new CA could be made: run `roster\-server unlock`
 .TQ
+.B revoke \-\-all: can't shut pickup: run `roster\-server lock`
+.TQ
 .B log: journalctl \-t roster\-server failed
 .TQ
 .BI "unlock: can't make " DIR ": " ERROR
@@ -1221,6 +1236,12 @@ given an ssh command; exit 77.
 .BR pickup ,
 for a key no Caller holds as its pickup key; exit 75.
 .TP
+.BI "every certificate was revoked: an Admin runs `roster\-server push " NAME `
+Exit 75, from
+.B pickup
+after
+.BR "revoke \-\-all" .
+.TP
 .BI "malformed input: " WHY
 Exit 65.
 .I WHY
@@ -1318,6 +1339,11 @@ roster\-server.
 .TP
 .I /run/user/UID/roster\-server/
 The run dir (tmpfs, mode 0700), gone at lock and at reboot:
+.B closed
+(after
+.BR "revoke \-\-all" ,
+pickup answers only the Persons named in it, one a line, put there by
+.BR "push NAME" ),
 .B ca
 and
 .B ca.pub

@@ -166,6 +166,12 @@ const DOCUMENTED: &[&str] = &[
     "\\-\\-web",
     "allow sets the whole Caller, so allowing it again without a flag takes that",
     "without it a\n.B web\ngrant stays as it was",
+    ".BI \"push \" NAME\nFor a Person Caller",
+    ".BI \"reopened \" NAME \": its pickup works until \" TIME",
+    ".BI \"every certificate was revoked: an Admin runs `roster\\-server push \" NAME `",
+    "Person Callers stay out too",
+    ".B closed\n(after",
+    "revoke \\-\\-all: can't shut pickup: run `roster\\-server lock`",
     // printed on success
     ".BI \"roster\\-server: unlocked until \" TIME",
     "\"roster\\-server: locked\"",

@@ -46,5 +46,10 @@ fn serve(entry: &mut Entry) -> Result<String, Fail> {
         .ok_or_else(unknown)?;
     entry.caller = name.clone();
     let caller_key = caller.keys.get("-").ok_or_else(unknown)?;
+    if authority::shut(name) {
+        let msg =
+            format!("every certificate was revoked: an Admin runs `roster-server push {name}`");
+        return Err((LOCKED as u8, msg));
+    }
     authority::certify(name, None, caller_key)
 }

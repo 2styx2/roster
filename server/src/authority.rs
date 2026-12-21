@@ -181,12 +181,19 @@ fn make_ca(dir: &Path, until: u64) -> bool {
 
 /// `revoke --all`: destroy the day's CA, so every certificate dies at once,
 /// and make a new one for the rest of the same vault session, so
-/// certificates can be reissued without the master password.
+/// certificates can be reissued without the master password. Pickup stays
+/// shut (`closed`) until `unlock`, or `push NAME` opens it for one Person.
 pub fn revoke_all() {
     let dir = run_dir();
     let until = until();
-    for file in ["ca", "ca.pub", "issued"] {
+    for file in ["ca", "ca.pub", "issued", "closed"] {
         let _ = std::fs::remove_file(dir.join(file));
+    }
+    if until.is_some() && std::fs::write(dir.join("closed"), "").is_err() {
+        fail(
+            1,
+            "revoke --all: can't shut pickup: run `roster-server lock`",
+        );
     }
     match until {
         None => println!("roster-server: every certificate is dead; the Server is locked"),
@@ -204,12 +211,34 @@ pub fn revoke_all() {
 /// One line onto `issued`, in one append, so writers at once lose none:
 /// NAME when it is certified, `-NAME` when it is revoked.
 fn record(line: &str) -> std::io::Result<()> {
+    append("issued", line)
+}
+
+/// LINE onto run dir FILE in one write.
+fn append(file: &str, line: &str) -> std::io::Result<()> {
     use std::io::Write;
     let mut f = std::fs::OpenOptions::new()
         .append(true)
         .create(true)
-        .open(run_dir().join("issued"))?;
+        .open(run_dir().join(file))?;
     f.write_all(format!("{line}\n").as_bytes())
+}
+
+/// Whether Person NAME's pickup is shut: after `revoke --all`, until
+/// `push NAME` (a line in `closed`) or the next unlock.
+pub fn shut(name: &str) -> bool {
+    std::fs::read_to_string(run_dir().join("closed")).is_ok_and(|t| !t.lines().any(|l| l == name))
+}
+
+/// `push NAME` for a Person Caller: open its pickup again after
+/// `revoke --all`.
+pub fn reopen(name: &str) -> Result<(), Fail> {
+    let until = require_unlocked()?;
+    if shut(name) {
+        append("closed", name).map_err(|e| (1, format!("push: {e}")))?;
+    }
+    println!("reopened {name}: its pickup works until {}", utc(until));
+    Ok(())
 }
 
 /// Drop NAME from today's certified Callers.
