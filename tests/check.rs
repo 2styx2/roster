@@ -37,7 +37,10 @@ fn a_reachable_host_checks_ok() {
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert_eq!(out.stdout, "box-a: ok\n1 Host: 1 ok, 0 failed\n");
     let log = std::fs::read_to_string(s.home.join("ssh.log")).unwrap();
-    assert_eq!(log, "-o BatchMode=yes -o ConnectTimeout=10 box-a exit 0\n");
+    assert_eq!(
+        log,
+        "-o BatchMode=yes -o ControlPath=none -o PreferredAuthentications=publickey -o ConnectTimeout=10 box-a exit 0\n"
+    );
 }
 
 /// PowerShell and cmd have no `true`; `exit 0` works in every shell.
@@ -54,7 +57,10 @@ fn a_windows_host_logs_in_with_exit_which_every_shell_has() {
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert_eq!(out.stdout, "win-01: ok\n1 Host: 1 ok, 0 failed\n");
     let log = std::fs::read_to_string(s.home.join("ssh.log")).unwrap();
-    assert_eq!(log, "-o BatchMode=yes -o ConnectTimeout=10 win-01 exit 0\n");
+    assert_eq!(
+        log,
+        "-o BatchMode=yes -o ControlPath=none -o PreferredAuthentications=publickey -o ConnectTimeout=10 win-01 exit 0\n"
+    );
 }
 
 #[test]
@@ -202,16 +208,17 @@ fn a_password_host_checks_its_vault_reference_and_never_shows_it() {
     assert_eq!(out.code, 1, "{}", out.stderr);
     assert_eq!(
         out.stdout,
-        "sw-01: ok\n\
+        "sw-01: ok (no key: password from the vault)\n\
          sw-02: vault: auth env:NOT_SET: NOT_SET isn't set\n\
-         sw-03: ok (auth prompt: not checked here)\n\
-         3 Hosts: 2 ok, 1 failed\n"
+         sw-03: auth: asks for a password (auth: prompt): enroll a key or put the password in the vault\n\
+         3 Hosts: 1 ok, 2 failed\n"
     );
     assert!(!s.home.join("ssh.log").exists(), "a Password Host ran ssh");
-    let json = s.roster(&["check", "--json", "sw-03"]);
+    let json = s.roster(&["check", "--json", "sw-01,sw-03"]);
     assert!(!json.stdout.contains(PASSWORD) && !json.stderr.contains(PASSWORD));
     let doc: serde_json::Value = serde_json::from_str(&json.stdout).unwrap();
-    assert_eq!(doc["hosts"][0]["note"], "auth prompt: not checked here");
+    assert_eq!(doc["hosts"][0]["note"], "no key: password from the vault");
+    assert_eq!(doc["hosts"][1]["failed"], "auth");
     assert!(!out.stdout.contains(PASSWORD) && !out.stderr.contains(PASSWORD));
 }
 

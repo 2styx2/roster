@@ -394,17 +394,15 @@ gets, each once,
 .B permissions.allow
 .BR Bash(ssh:*) ,
 .BR Bash(scp:*) ,
-.BR Bash(rsync:*) ,
-.BR "Bash(roster ls:*)" ,
-.B "Bash(roster check:*)"
+.B Bash(rsync:*)
 and
-.BR "Bash(roster run:*)" ;
+.BR "Bash(roster:*)" ;
 the two deny rules above; and
 .BR autoMode.allow ,
 which auto mode's classifier reads (only from the user's own settings),
 .B $defaults
-(so the classifier keeps its built-in rules) and a sentence saying that
-logging in to the Hosts in ROSTER.md and running commands there is
+(so the classifier keeps its built-in rules), a sentence saying that running
+any roster command is authorized, one saying that logging in to the Hosts in ROSTER.md and running commands there is
 authorized, and one saying that reading their web APIs with
 .B roster web
 GET (or HEAD) is authorized, while a call that changes something needs the
@@ -1092,8 +1090,10 @@ A TCP connection to the first address and
 opens within 5 seconds.
 .TP
 .B login
-.BI "ssh \-o BatchMode=yes \-o ConnectTimeout=10 " HOST " exit"
-succeeds
+.BI "ssh \-o BatchMode=yes \-o ControlPath=none \-o PreferredAuthentications=publickey \-o ConnectTimeout=10 " HOST " exit"
+succeeds: the Box key alone logs in, with no password or other prompt, on a
+fresh connection (a shared connection left open by an earlier password login
+doesn't count)
 .RB ( exit
 works in sh, cmd and PowerShell, so an
 .B "os: windows"
@@ -1115,9 +1115,18 @@ The password is never shown.
 References are resolved one at a time before the network checks, so a
 .B cmd:
 that asks for an unlock asks once.
-.B prompt
-is not asked for: the Host passes with
-.BR "(auth prompt: not checked here)" .
+A Host that passes this way says
+.BR "(no key: password from the vault)" .
+.TP
+.B auth
+A Password Host with
+.B "auth: prompt"
+fails without being contacted: every login would ask for a password.
+Enroll a key
+.RB ( "enroll: true" ,
+then
+.BR "roster setup" )
+or put the password in the vault.
 .RE
 .IP
 Hosts are checked in parallel, at most 32 at once, and printed in
@@ -1149,11 +1158,11 @@ One JSON document instead, Hosts in the same order:
 .PP
 .B failed
 is the stage that failed
-.RB ( dns ", " port ", " login " or " vault ),
+.RB ( dns ", " port ", " login ", " vault " or " auth ),
 .B error
 says why, and
 .B note
-says what wasn't checked. The exit status is as without
+says how a Host that passed logs in, when not with a key. The exit status is as without
 .BR \-\-json .
 .RE
 .TP

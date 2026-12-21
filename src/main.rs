@@ -73,8 +73,9 @@ commands:
                  Host failed; --sudo runs CMD as root, the sudo password
                  (the Host's sudo: {auth}, else auth) on ssh's stdin
   check [--json] [TARGET]
-                 per Host: DNS, port, then a BatchMode ssh login (a Password
-                 Host: its auth resolves); one line each; exit 1 on a failure
+                 per Host: DNS, port, then an ssh login with the key alone and
+                 no prompt (a Password Host: its auth resolves; auth: prompt
+                 fails); one line each; exit 1 on a failure
   web [-k] [-d BODY] [-H HEADER]... [--stdin] HOST [SERVICE] METHOD PATH
                  call a Host's web API with curl and the service's Login,
                  which goes to curl on stdin (login: token first POSTs it
