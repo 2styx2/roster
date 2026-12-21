@@ -21,7 +21,7 @@ pub fn command(cmd: &str, parser: &mut lexopt::Parser) -> Result<(), String> {
     use lexopt::prelude::*;
     authority::admin_only(cmd);
     let (mut name, mut key, mut pickup, mut scope) = (None::<String>, None, None, Vec::new());
-    let (mut sudo, mut json, mut all) = (false, false, false);
+    let (mut sudo, mut web, mut json, mut all) = (false, false, false, false);
     while let Some(arg) = parser.next().map_err(|e| e.to_string())? {
         match arg {
             Long("key") if cmd == "allow" => {
@@ -39,6 +39,7 @@ pub fn command(cmd: &str, parser: &mut lexopt::Parser) -> Result<(), String> {
                 scope.extend(v.split(',').map(String::from));
             }
             Long("sudo") if cmd == "allow" => sudo = true,
+            Long("web") if cmd == "allow" => web = true,
             Long("json") if cmd == "ls" => json = true,
             Long("all") if cmd == "revoke" && name.is_none() => all = true,
             Value(v) if cmd != "ls" && name.is_none() && !all => {
@@ -53,7 +54,7 @@ pub fn command(cmd: &str, parser: &mut lexopt::Parser) -> Result<(), String> {
     match (cmd, name) {
         ("allow", Some(name)) => {
             let key = key.ok_or("allow needs --key FILE")?;
-            allow(&name, &key, pickup.as_deref(), scope, sudo)?
+            allow(&name, &key, pickup.as_deref(), scope, [sudo, web])?
         }
         ("allow", None) => return Err("allow needs NAME --key FILE".into()),
         ("revoke", _) if all => authority::revoke_all(),
@@ -178,7 +179,7 @@ fn allow(
     file: &Path,
     pickup: Option<&Path>,
     mut scope: Vec<String>,
-    sudo: bool,
+    [sudo, web]: [bool; 2],
 ) -> Result<(), String> {
     let key = read_key(file).map_err(|e| format!("--key {e}"))?;
     let pickup = pickup
@@ -212,7 +213,7 @@ fn allow(
         kind,
         scope,
         sudo,
-        web: false,
+        web,
         keys,
         pickup,
     };

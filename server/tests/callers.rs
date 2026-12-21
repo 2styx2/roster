@@ -172,6 +172,20 @@ fn a_host_whose_group_reaches_further_needs_an_explicit_scope() {
 }
 
 #[test]
+fn web_is_granted_only_with_web() {
+    let (s, _) = sandbox("server-callers-web");
+    let k = key(&s, "k1");
+    let out = s.server(&["allow", "pat", "--key", &k, "--scope", "dev", "--web"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(policy(&s)["callers"]["pat"]["web"], true);
+    assert!(s.server(&["ls"]).stdout.contains("  web  "));
+    // allow says the whole Caller: without --web, no web.
+    let out = s.server(&["allow", "pat", "--key", &k, "--scope", "dev"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(policy(&s)["callers"]["pat"]["web"], false);
+}
+
+#[test]
 fn scope_defaults_to_a_hosts_group_and_a_person_must_give_one() {
     let (s, _) = sandbox("server-callers-scope");
     let k = key(&s, "k1");

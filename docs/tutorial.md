@@ -410,6 +410,7 @@ Unlock pushes a fresh certificate to every Host Caller and lists the Hosts it co
 roster-server enroll app-dev                         # Scope: app-dev's own group (a group `all`, or one named as a Host, needs --scope)
 roster-server enroll app-dev --scope dev,box-a       # groups and Hosts, comma-separated
 roster-server enroll app-dev --scope dev --sudo      # may also run commands as root
+roster-server enroll app-dev --web                   # may also call web APIs with stored Logins
 ```
 
 enroll logs in to `app-dev` with the Server's own key and sets up its login user and root:
@@ -438,7 +439,7 @@ roster-remote web box-a GET /api/health  # needs the web grant
 
 The output, `--json` and exit codes are roster's. The Server adds three exit codes: 75 means it is locked or the certificate has expired, so tell the user; 77 means refused on purpose, such as a Host outside the Scope; 65 means malformed input. On a Host that has roster, `roster remote ls` does the same as `roster-remote ls`. Plain ssh works for simple commands: `ssh -n roster-server ls --json`.
 
-The `--sudo` and web grants are off for every Caller until you give them. `--sudo` comes from enroll or allow. For web, set `"web": true` on the Caller in `~/.config/roster-server/policy.json`.
+The `--sudo` and `--web` grants are off for every Caller until you give them, with enroll or allow (`roster-server enroll app-dev --web`). Running enroll again without `--web` keeps a web grant; allow sets the whole Caller, so allow again without `--web` takes it away.
 
 ### A Person Caller
 

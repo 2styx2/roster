@@ -452,6 +452,19 @@ fn inventory_text_cant_add_lines_or_cells_to_roster_server_md() {
 }
 
 #[test]
+fn enroll_web_grants_web_and_a_rerun_keeps_it() {
+    let s = server("server-enroll-web");
+    let h = host(&s, "app-dev");
+    let out = s.server(&["enroll", "app-dev", "--web"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(policy(&s)["callers"]["app-dev"]["web"], true);
+    let md = read(h.join(".claude/ROSTER-SERVER.md"));
+    assert!(md.contains("`web` is granted"), "{md}");
+    assert_eq!(s.server(&["enroll", "app-dev"]).code, 0);
+    assert_eq!(policy(&s)["callers"]["app-dev"]["web"], true);
+}
+
+#[test]
 fn refused_with_one_line() {
     let s = server("server-enroll-refused");
     for (name, why) in [

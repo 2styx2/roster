@@ -13,6 +13,7 @@ roster\-server \- share roster from one Server
 .RB [ \-\-scope
 .IR S ,...]
 .RB [ \-\-sudo ]
+.RB [ \-\-web ]
 .RB [ \-\-undo ]
 .br
 .B roster\-server push
@@ -99,7 +100,7 @@ the session's end or
 .B callers
 the Callers holding a valid certificate today.
 .TP
-.BI "allow " NAME " \-\-key " FILE "\fR [\fP\-\-pickup \fIFILE\fP\fR] [\fP\-\-scope \fIS\fP,...\fR] [\fP\-\-sudo\fR]\fP"
+.BI "allow " NAME " \-\-key " FILE "\fR [\fP\-\-pickup \fIFILE\fP\fR] [\fP\-\-scope \fIS\fP,...\fR] [\fP\-\-sudo\fR] [\fP\-\-web\fR]\fP"
 Make
 .I NAME
 a Caller, or change it, and certify the public key in
@@ -130,6 +131,12 @@ Caller must have it, and
 (every Host) is only ever what was given.
 .B \-\-sudo
 lets it run commands as root on Hosts; without it, never.
+.B \-\-web
+lets it call web APIs
+.RB ( web );
+without it, never.
+allow sets the whole Caller, so allowing it again without a flag takes that
+grant away.
 .B \-\-pickup
 gives a Person Caller's pickup key (a key of its own, never the
 .B \-\-key
@@ -169,7 +176,7 @@ The vault stays unlocked, so certificates are reissued (\fBallow\fP,
 \fBpush\fP) without the master password.
 While the Server is locked there is nothing to destroy and it stays locked.
 .TP
-.BI "enroll " HOST "\fR [\fP\-\-scope \fIS\fP,...\fR] [\fP\-\-sudo\fR]\fP"
+.BI "enroll " HOST "\fR [\fP\-\-scope \fIS\fP,...\fR] [\fP\-\-sudo\fR] [\fP\-\-web\fR]\fP"
 Make the Linux Host
 .I HOST
 (for a Windows Host see
@@ -274,9 +281,16 @@ for
 .B \-\-sudo
 grants
 .BR "run \-\-sudo" ;
-a
+.B \-\-web
+grants
+.BR web ,
+and without it a
 .B web
-grant stays as it was.
+grant stays as it was (to take it away, set
+.B \(dqweb\(dq: false
+in the policy, or
+.B \-\-undo
+and enroll again).
 A Caller key in the revocation list is replaced with a new one, and a key
 the Caller held before and no longer holds goes into it.
 Running enroll again changes only what is out of date: a file is rewritten

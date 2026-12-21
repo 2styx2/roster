@@ -163,6 +163,9 @@ const DOCUMENTED: &[&str] = &[
     "AuthorizedPrincipalsCommand",
     "only a debug build reads them",
     "so a Host's title can't add a line or a rule",
+    "\\-\\-web",
+    "allow sets the whole Caller, so allowing it again without a flag takes that",
+    "without it a\n.B web\ngrant stays as it was",
     // printed on success
     ".BI \"roster\\-server: unlocked until \" TIME",
     "\"roster\\-server: locked\"",

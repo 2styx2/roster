@@ -30,11 +30,13 @@ const AUTO: &str = "Using `roster-remote` (or `roster remote`) with the Hosts li
 /// More Hosts than this and ROSTER-SERVER.md says how to list them.
 const INLINE_LIMIT: usize = 60;
 
-/// `enroll HOST [--scope S,...] [--sudo] [--undo]`; Err is a usage error.
+/// `enroll HOST [--scope S,...] [--sudo] [--web] [--undo]`; Err is a usage
+/// error. `--web` grants web; without it a re-enroll keeps the grant.
 pub fn command(parser: &mut lexopt::Parser) -> Result<(), String> {
     use lexopt::prelude::*;
     authority::admin_only("enroll");
-    let (mut name, mut scope, mut sudo, mut undo) = (None::<String>, Vec::new(), false, false);
+    let (mut name, mut scope, mut undo) = (None::<String>, Vec::new(), false);
+    let (mut sudo, mut web) = (false, false);
     while let Some(arg) = parser.next().map_err(|e| e.to_string())? {
         match arg {
             Long("scope") => {
@@ -42,6 +44,7 @@ pub fn command(parser: &mut lexopt::Parser) -> Result<(), String> {
                 scope.extend(v.to_string_lossy().split(',').map(String::from));
             }
             Long("sudo") => sudo = true,
+            Long("web") => web = true,
             Long("undo") => undo = true,
             Value(v) if name.is_none() => name = Some(v.to_string_lossy().into_owned()),
             arg => return Err(arg.unexpected().to_string()),
@@ -91,7 +94,7 @@ pub fn command(parser: &mut lexopt::Parser) -> Result<(), String> {
         kind: Kind::Host,
         scope,
         sudo,
-        web: old.is_some_and(|c| c.web),
+        web: web || old.is_some_and(|c| c.web),
         keys: Default::default(),
         pickup: None,
     };

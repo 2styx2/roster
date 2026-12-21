@@ -18,7 +18,7 @@ commands (Admin: run as the service user):
   unlock         unlock the vault for 12 h and make the day's CA
   lock           destroy the day's CA and lock the vault
   status [--json]  locked or unlocked, until when, Callers today
-  allow NAME --key FILE [--pickup FILE] [--scope S,...] [--sudo]
+  allow NAME --key FILE [--pickup FILE] [--scope S,...] [--sudo] [--web]
                  add or change a Caller and certify its key for today;
                  --pickup: a Person Caller's pickup key, which fetches
                  its certificate itself (roster-remote setup makes both)
@@ -26,7 +26,7 @@ commands (Admin: run as the service user):
                  an enrolled Host's files go (queued if it's unreachable)
   revoke --all   replace the day's CA: every certificate dies, the vault
                  stays unlocked
-  enroll HOST [--scope S,...] [--sudo]
+  enroll HOST [--scope S,...] [--sudo] [--web]
                  make a Linux Host a Host Caller over the Server's ssh:
                  Caller keys for its login and root, the pinned alias,
                  roster-remote, ROSTER-SERVER.md and Claude's rules
