@@ -251,9 +251,16 @@ fn lock() {
 
 fn status(json: bool) {
     let (until, n) = (until().map(utc), issued().len());
+    let state = if until.is_some() {
+        "unlocked"
+    } else {
+        "locked"
+    };
     match (json, until) {
-        (true, Some(u)) => println!("{{\"state\":\"unlocked\",\"until\":\"{u}\",\"callers\":{n}}}"),
-        (true, None) => println!("{{\"state\":\"locked\",\"until\":null,\"callers\":0}}"),
+        (true, until) => println!(
+            "{}",
+            serde_json::json!({"v": 1, "state": state, "until": until, "callers": n})
+        ),
         (false, Some(u)) => println!("unlocked until {u}\n{n} Callers hold a valid certificate"),
         (false, None) => println!("locked"),
     }

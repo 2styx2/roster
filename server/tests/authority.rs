@@ -101,9 +101,10 @@ fn a_fresh_server_is_locked() {
     let out = s.server(&["status"]);
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert_eq!(out.stdout, "locked\n");
+    let doc: serde_json::Value = serde_json::from_str(&status_json(&s)).unwrap();
     assert_eq!(
-        status_json(&s),
-        "{\"state\":\"locked\",\"until\":null,\"callers\":0}\n"
+        doc,
+        serde_json::json!({"v": 1, "state": "locked", "until": null, "callers": 0})
     );
 }
 
@@ -147,12 +148,13 @@ fn unlock_makes_the_days_ca_in_memory_only() {
         .collect();
     home.sort();
     assert_eq!(home, [".fake-keyring", "bin", "bw.log", "keyctl.log"]);
-    let json = status_json(&s);
-    assert!(
-        json.starts_with("{\"state\":\"unlocked\",\"until\":\""),
-        "{json}"
+    let doc: serde_json::Value = serde_json::from_str(&status_json(&s)).unwrap();
+    assert_eq!(
+        (doc["v"].clone(), doc["state"].clone()),
+        (1.into(), "unlocked".into())
     );
-    assert!(json.ends_with("Z\",\"callers\":0}\n"), "{json}");
+    assert!(doc["until"].as_str().unwrap().ends_with('Z'), "{doc}");
+    assert_eq!(doc["callers"], 0, "{doc}");
     let _ = std::fs::remove_dir_all(&run);
 }
 
@@ -224,7 +226,8 @@ fn a_certificate_ends_when_the_vault_session_ends() {
     let key = caller_key(&s, "box-a");
     assert_eq!(allow(&s, "box-a", &key).code, 0);
     assert_eq!(allow(&s, "box-a", &key).code, 0);
-    assert!(status_json(&s).ends_with(",\"callers\":2}\n"));
+    let doc: serde_json::Value = serde_json::from_str(&status_json(&s)).unwrap();
+    assert_eq!(doc["callers"], 2, "{doc}");
     let out = s.server(&["status"]);
     assert!(
         out.stdout

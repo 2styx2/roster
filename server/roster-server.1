@@ -83,10 +83,21 @@ or
 and how many Callers hold a valid certificate today.
 Past the vault session's end the Server is locked.
 .B \-\-json
-prints one object:
-.BR "{\(dqstate\(dq:\(dqunlocked\(dq,\(dquntil\(dq:\(dq" TIME "\(dq,\(dqcallers\(dq:" N }
+prints one object, keys sorted:
+.BR "{\(dqcallers\(dq:" N ",\(dqstate\(dq:\(dqunlocked\(dq,\(dquntil\(dq:\(dq" TIME "\(dq,\(dqv\(dq:1}"
 or
-.BR "{\(dqstate\(dq:\(dqlocked\(dq,\(dquntil\(dq:null,\(dqcallers\(dq:0}" .
+.BR "{\(dqcallers\(dq:0,\(dqstate\(dq:\(dqlocked\(dq,\(dquntil\(dq:null,\(dqv\(dq:1}" :
+.B v
+the document's version (1),
+.B state
+.B unlocked
+or
+.BR locked ,
+.B until
+the session's end or
+.BR null ,
+.B callers
+the Callers holding a valid certificate today.
 .TP
 .BI "allow " NAME " \-\-key " FILE "\fR [\fP\-\-pickup \fIFILE\fP\fR] [\fP\-\-scope \fIS\fP,...\fR] [\fP\-\-sudo\fR]\fP"
 Make
@@ -324,8 +335,21 @@ for a Caller certified today, else
 .BR none .
 .B \-\-json
 prints
-.BR "{\(dqv\(dq:1,\(dqcallers\(dq:[{\(dqname\(dq,\(dqkind\(dq,\(dqscope\(dq,\(dqsudo\(dq,\(dqweb\(dq,\(dqcertificate\(dq}]}" ,
-the certificate being its end or
+.BR "{\(dqv\(dq:1,\(dqcallers\(dq:[{\(dqname\(dq,\(dqkind\(dq,\(dqscope\(dq,\(dqsudo\(dq,\(dqweb\(dq,\(dqcertificate\(dq}],\(dqcleanup\(dq:[...]}" :
+.B v
+the document's version (1); per Caller
+.B name
+and
+.B kind
+.RB ( host " or " person ),
+.B scope
+(a list),
+.B sudo
+and
+.B web
+(the grants, true or false), and
+.B certificate
+its end or
 .BR null ,
 and
 .B \(dqcleanup\(dq

@@ -149,6 +149,17 @@ const DOCUMENTED: &[&str] = &[
     "settings.ours",
     ".I /run/user/UID/roster\\-server/",
     "only ever appended to, so writers at once lose no line",
+    // status --json and ls --json, every field
+    "\\(dqcallers\\(dq:\" N \",\\(dqstate\\(dq:\\(dqunlocked\\(dq,\\(dquntil\\(dq:\\(dq\" TIME \"\\(dq,\\(dqv\\(dq:1}",
+    "{\\(dqcallers\\(dq:0,\\(dqstate\\(dq:\\(dqlocked\\(dq,\\(dquntil\\(dq:null,\\(dqv\\(dq:1}",
+    ".B v\nthe document's version (1),\n.B state",
+    ".B until\nthe session's end",
+    ".B callers\nthe Callers holding a valid certificate today",
+    "\\(dqcertificate\\(dq}],\\(dqcleanup\\(dq:[...]}",
+    ".B v\nthe document's version (1); per Caller\n.B name\nand\n.B kind",
+    ".B scope\n(a list)",
+    ".B certificate\nits end or",
+    ".B ROSTER_SERVER_TEST_PATH",
     // printed on success
     ".BI \"roster\\-server: unlocked until \" TIME",
     "\"roster\\-server: locked\"",
