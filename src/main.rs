@@ -75,11 +75,12 @@ commands:
   check [--json] [TARGET]
                  per Host: DNS, port, then a BatchMode ssh login (a Password
                  Host: its auth resolves); one line each; exit 1 on a failure
-  web [-k] [-d BODY] [-H HEADER]... HOST [SERVICE] METHOD PATH
+  web [-k] [-d BODY] [-H HEADER]... [--stdin] HOST [SERVICE] METHOD PATH
                  call a Host's web API with curl and the service's Login,
                  which goes to curl on stdin (login: token first POSTs it
                  as JSON for a token); exit 1 if the HTTP status is 400 or
-                 more
+                 more; --stdin reads the body and headers from stdin as
+                 JSON, {\"body\": B, \"headers\": [H]}, never argv
   vault unlock   unlock Bitwarden for 12 h (session key in the kernel keyring)
   vault lock     lock Bitwarden and forget the session key
   help plugins   how `roster NAME` runs a roster-NAME plugin from PATH
@@ -177,6 +178,7 @@ fn run() -> Result<(), Fail> {
                 }
             }
             Short('k') if command.as_deref() == Some("web") => web.insecure = true,
+            Long("stdin") if command.as_deref() == Some("web") => web.stdin = true,
             Long("dry-run") if command.as_deref() == Some("setup") => dry_run = true,
             Long("undo") if command.as_deref() == Some("setup") => undo = true,
             Long("no-mesh") if command.as_deref() == Some("setup") => no_mesh = true,

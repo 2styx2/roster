@@ -504,6 +504,15 @@ fn web_bodies_and_headers_reach_curl_byte_for_byte() {
     assert_eq!(out.code, 0, "{}", out.stderr);
     let (stdin, argv) = (read(&s, "curl.stdin"), read(&s, "curl.log"));
     assert!(stdin.contains("pw-api-made-up"), "{stdin}");
+    // Neither the body nor the header is in curl's argv or roster's.
+    let roster_argv = read(&s, "curl.parent");
+    assert!(roster_argv.contains("web"), "{roster_argv}");
+    for (what, text) in [("curl", &argv), ("roster", &roster_argv)] {
+        assert!(
+            !text.contains("X-Note") && !text.contains("$(id)"),
+            "{what}: {text}"
+        );
+    }
     // Exactly what roster itself gives curl for the same arguments.
     std::fs::remove_file(s.home.join("curl.stdin")).unwrap();
     std::fs::remove_file(s.home.join("curl.log")).unwrap();

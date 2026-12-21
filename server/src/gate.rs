@@ -248,15 +248,9 @@ fn act(r: &Request, hosts: &[&str], entry: &mut Entry) -> Result<u8, Fail> {
     let target = hosts.join(",");
     let mut argv: Vec<&str> = vec![r.cmd];
     argv.extend(&r.flags);
-    if let Some(body) = r.body {
-        argv.extend(["-d", body]);
-    }
-    for h in &r.headers {
-        argv.extend(["-H", h]);
-    }
     match r.cmd {
         "web" => {
-            argv.push("--");
+            argv.extend(["--stdin", "--"]);
             argv.extend(&r.words);
         }
         _ => argv.push(&target),
@@ -265,9 +259,18 @@ fn act(r: &Request, hosts: &[&str], entry: &mut Entry) -> Result<u8, Fail> {
         argv.push("--");
         argv.extend(r.remote.iter().map(String::as_str));
     }
-    let status = roster(&argv)
-        .status()
-        .map_err(|e| (1, format!("roster: {e}")))?;
+    let mut cmd = roster(&argv);
+    let status = match r.cmd {
+        // The body and headers go to roster on stdin, never in an argv.
+        "web" => cmd.stdin(Stdio::piped()).spawn().and_then(|mut child| {
+            use std::io::Write;
+            let input = serde_json::json!({ "body": r.body, "headers": r.headers });
+            let _ = (child.stdin.take().unwrap()).write_all(input.to_string().as_bytes());
+            child.wait()
+        }),
+        _ => cmd.status(),
+    };
+    let status = status.map_err(|e| (1, format!("roster: {e}")))?;
     Ok(status.code().unwrap_or(1) as u8)
 }
 

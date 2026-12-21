@@ -242,6 +242,9 @@ const DOCUMENTED: &[&str] = &[
     "skips step 8 on every Host",
     // web (ticket #18)
     ".BI \"web \" \"HOST \"",
+    ".B \\-\\-stdin\nRead the body and headers from stdin as one JSON object",
+    "never in curl's argv",
+    ".BI \"\\-\\-stdin: \" ERROR",
     "curl (1)",
     "stay on the service's origin",
     "\\-K \\-",

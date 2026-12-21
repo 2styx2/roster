@@ -174,6 +174,7 @@ const DOCUMENTED: &[&str] = &[
     "revoke \\-\\-all: can't shut pickup: run `roster\\-server lock`",
     "getent ahosts",
     "through NAT or a\nport forward can't be told from another machine's",
+    "roster web \\-\\-stdin",
     // printed on success
     ".BI \"roster\\-server: unlocked until \" TIME",
     "\"roster\\-server: locked\"",

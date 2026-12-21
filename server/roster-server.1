@@ -519,7 +519,12 @@ stored Login; a service with a self-signed certificate needs
 .B verify: false
 in the Inventory, which only an Admin sets.
 .I BODY
-reaches curl byte for byte; a
+reaches curl byte for byte; it and every
+.I HEADER
+go to roster on its stdin
+.RB ( "roster web \-\-stdin" )
+and from roster to curl in curl's stdin config, never in an argv, where
+any user of the Server could read them; a
 .I BODY
 or
 .I HEADER
