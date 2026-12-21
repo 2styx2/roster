@@ -34,7 +34,7 @@ pub fn now() -> u64 {
 
 /// `$ROSTER_SERVER_RUN` (tests), else `/run/user/UID/roster-server`.
 pub fn run_dir() -> PathBuf {
-    match std::env::var_os("ROSTER_SERVER_RUN") {
+    match crate::gate::test_env("ROSTER_SERVER_RUN") {
         Some(dir) => dir.into(),
         None => {
             let uid = std::fs::metadata("/proc/self").map_or(0, |m| m.uid());
@@ -90,7 +90,7 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
 
 /// The service user's name: `roster-server`, or `$ROSTER_SERVER_USER`.
 pub fn user() -> String {
-    std::env::var("ROSTER_SERVER_USER").unwrap_or_else(|_| "roster-server".into())
+    crate::gate::test_env("ROSTER_SERVER_USER").unwrap_or_else(|| "roster-server".into())
 }
 
 /// Admin commands run only as the service user: `roster-server`, or

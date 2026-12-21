@@ -420,7 +420,7 @@ fn alias(name: &str, from: &str, port: u16) -> String {
 /// sshd's host keys (`ssh_host_*_key.pub` in /etc/ssh, or in
 /// `$ROSTER_SERVER_HOST_KEYS`), pinned under the alias.
 fn known_hosts() -> String {
-    let dir = std::env::var("ROSTER_SERVER_HOST_KEYS").unwrap_or_else(|_| "/etc/ssh".into());
+    let dir = crate::gate::test_env("ROSTER_SERVER_HOST_KEYS").unwrap_or_else(|| "/etc/ssh".into());
     let mut files: Vec<_> = std::fs::read_dir(&dir)
         .into_iter()
         .flatten()

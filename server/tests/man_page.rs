@@ -160,6 +160,8 @@ const DOCUMENTED: &[&str] = &[
     ".B scope\n(a list)",
     ".B certificate\nits end or",
     ".B ROSTER_SERVER_TEST_PATH",
+    "AuthorizedPrincipalsCommand",
+    "only a debug build reads them",
     // printed on success
     ".BI \"roster\\-server: unlocked until \" TIME",
     "\"roster\\-server: locked\"",

@@ -899,7 +899,14 @@ refuses keys in
 .RB ( RevokedKeys ),
 accepts plain keys only from
 .I pickup_keys
-(Person Callers' pickup keys, which only roster\-server writes), signs in by
+(Person Callers' pickup keys, which only roster\-server writes) and turns
+off any machine-wide
+.B AuthorizedKeysCommand
+and
+.B AuthorizedPrincipalsCommand
+(both
+.BR none ),
+signs in by
 public key only, sets
 .B ExposeAuthInfo yes
 for the gate, and turns off every kind of forwarding, X11, the pty, tunnels
@@ -911,7 +918,9 @@ The script keeps the drop-in only if
 .B sshd \-t
 takes it and
 .B sshd \-T
-shows it applied to the service user, with no
+shows it applied to the service user (both commands
+.BR none ),
+with no
 .B AcceptEnv
 beyond locale and colour variables
 .RB ( HOME ,
@@ -1236,14 +1245,11 @@ the accepted pickup key, and an ssh command it refuses.
 .TP
 .B ROSTER_SERVER_RUN
 The run dir, instead of
-.IR /run/user/UID/roster\-server ;
-for tests.
+.IR /run/user/UID/roster\-server .
 .TP
 .B ROSTER_SERVER_USER
 The service user's name, instead of
-.BR roster\-server ;
-for tests.
-sshd never passes it from a Caller.
+.BR roster\-server .
 .TP
 .B ROSTER_SERVER_HOST_KEYS
 The directory of the Server's sshd host keys
@@ -1251,15 +1257,22 @@ The directory of the Server's sshd host keys
 that
 .B enroll
 pins, instead of
-.IR /etc/ssh ;
-for tests.
+.IR /etc/ssh .
 .TP
 .B ROSTER_SERVER_TEST_PATH
 The PATH for what
 .B gate
 runs, instead of
-.BR /usr/local/bin:/usr/bin:/bin ;
-read only by a debug build, for tests.
+.BR /usr/local/bin:/usr/bin:/bin .
+.PP
+The four
+.B ROSTER_SERVER_*
+variables are for the tests: only a debug build reads them, and a release
+build (what
+.B make install
+builds) ignores them, so no environment changes where the CA lives, who
+the Admin is, which host keys enroll pins, or what the gate runs.
+sshd passes none of them from a Caller either.
 .SH FILES
 .TP
 .I ~/.config/roster\-server/policy.json

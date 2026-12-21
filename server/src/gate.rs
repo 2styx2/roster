@@ -34,14 +34,15 @@ const USAGES: &[(&str, &str)] = &[
     ),
 ];
 
-/// The PATH for everything roster-server runs. Only a debug build (the
-/// tests) lets `ROSTER_SERVER_TEST_PATH` replace it; a release build has
-/// no way to change it.
+/// The PATH for everything roster-server runs; see `test_env`.
 pub fn path() -> String {
-    match std::env::var("ROSTER_SERVER_TEST_PATH") {
-        Ok(p) if cfg!(debug_assertions) => p,
-        _ => PATH.into(),
-    }
+    test_env("ROSTER_SERVER_TEST_PATH").unwrap_or_else(|| PATH.into())
+}
+
+/// A `ROSTER_SERVER_*` override (run dir, service user, host keys, PATH),
+/// read only by a debug build (the tests); a release build ignores them all.
+pub fn test_env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|_| cfg!(debug_assertions))
 }
 
 /// The service user's home, as sshd set it from the passwd entry.

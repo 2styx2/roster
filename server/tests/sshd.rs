@@ -101,9 +101,13 @@ fn server(name: &str) -> Option<Server> {
     // the environment sshd gives the gate (HOME is the Sandbox, not the
     // real home of the user running the test).
     let fakes = common::root().join("server/tests/fakes");
+    // A machine-wide AuthorizedKeysCommand/AuthorizedPrincipalsCommand would
+    // let in keys the drop-in never names: the drop-in turns them off.
     let config = format!(
         "Port {port}\nListenAddress 127.0.0.1\nHostKey {home}/host_key\nPidFile none\n\
          StrictModes no\nLogLevel DEBUG\nSubsystem sftp internal-sftp\n\
+         AuthorizedKeysCommand /usr/bin/echo\nAuthorizedKeysCommandUser nobody\n\
+         AuthorizedPrincipalsCommand /usr/bin/echo\nAuthorizedPrincipalsCommandUser nobody\n\
          SetEnv HOME={home} ROSTER_SERVER_RUN={} ROSTER_SERVER_TEST_PATH={}:/usr/bin:/bin\n\
          {drop_in}",
         run.display(),
@@ -126,6 +130,28 @@ fn server(name: &str) -> Option<Server> {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     panic!("sshd didn't listen: {}", server.log());
+}
+
+#[test]
+#[ignore = "needs sshd: ROSTER_SSHD_E2E=1 cargo test --test sshd -- --ignored"]
+fn the_drop_in_turns_off_any_keys_or_principals_command() {
+    let Some(srv) = server("server-sshd-commands") else {
+        return;
+    };
+    let out = Command::new(sshd_bin())
+        .args(["-T", "-f"])
+        .arg(srv.s.home.join("sshd_config"))
+        .arg("-C")
+        .arg(format!("user={},host=localhost,addr=127.0.0.1", me()))
+        .output()
+        .unwrap();
+    let got = String::from_utf8_lossy(&out.stdout);
+    for want in [
+        "authorizedkeyscommand none",
+        "authorizedprincipalscommand none",
+    ] {
+        assert!(got.lines().any(|l| l == want), "{want}: {got}");
+    }
 }
 
 fn keygen(s: &Sandbox, args: &[&str]) {

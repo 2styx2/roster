@@ -116,6 +116,7 @@ got=$(as_root "$sshd" -T -C "user=$user,host=localhost,addr=127.0.0.1")
 bad=
 for want in "trustedusercakeys $run/ca.pub" "authorizedprincipalsfile $state/principals" \
 	"revokedkeys $state/revoked.krl" "authorizedkeysfile $state/pickup_keys" \
+	"authorizedkeyscommand none" "authorizedprincipalscommand none" \
 	"exposeauthinfo yes" "disableforwarding yes" "permittty no" "permituserrc no" \
 	"permituserenvironment no" "passwordauthentication no"; do
 	printf '%s\n' "$got" | grep -qxF "$want" || bad="$bad, $want"
