@@ -4,7 +4,7 @@ members = ["server"]
 default-members = [".", "server"]
 
 [workspace.package]
-version = "0.8.0"
+version = "0.7.13"
 
 [package]
 name = "roster"

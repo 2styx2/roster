@@ -24,10 +24,10 @@ fn version_is_rosters_version() {
     for args in [&["--version"][..], &["-V"], &["version"]] {
         let out = s.server(args);
         assert_eq!(out.code, 0, "{args:?}: {}", out.stderr);
-        assert_eq!(out.stdout, "roster-server 0.8.0\n", "{args:?}");
+        assert_eq!(out.stdout, "roster-server 0.7.13\n", "{args:?}");
     }
     // The same number roster prints: one tag releases both.
-    assert_eq!(s.roster(&["--version"]).stdout, "roster 0.8.0\n");
+    assert_eq!(s.roster(&["--version"]).stdout, "roster 0.7.13\n");
 }
 
 #[test]
