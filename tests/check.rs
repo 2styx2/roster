@@ -135,6 +135,27 @@ fn with_no_argument_or_a_group_every_host_gets_a_line() {
 }
 
 #[test]
+fn several_targets_are_checked_once_each_in_inventory_order() {
+    let (_open, port, _) = ports();
+    let host = |n: &str| format!("{n}: {{ip: 127.0.0.1, port: {port}}}");
+    let s = sandbox("check-many", &["box-a", "box-b", "box-c"].map(host));
+    let out = s.roster(&["check", "box-c", "box-a"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(
+        out.stdout,
+        "box-a: ok\nbox-c: ok\n2 Hosts: 2 ok, 0 failed\n"
+    );
+    let out = s.roster(&["check", "box-b", "--json", "dev", "box-a,box-b"]);
+    let doc: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
+    let names = doc["hosts"].as_array().unwrap().iter();
+    let names: Vec<_> = names.map(|h| h["host"].as_str().unwrap()).collect();
+    assert_eq!(names, ["box-a", "box-b", "box-c"]);
+    let out = s.roster(&["check", "box-a", "nope"]);
+    assert_eq!((out.code, out.stdout.as_str()), (1, ""));
+    assert!(out.stderr.contains("no Host or group named 'nope'"));
+}
+
+#[test]
 fn json_gives_each_host_its_failed_stage_and_error() {
     let (_open, port, closed) = ports();
     let s = sandbox(

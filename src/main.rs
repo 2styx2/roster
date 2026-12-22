@@ -69,12 +69,16 @@ commands:
   run [--json] [--sudo] TARGET -- CMD
                  run CMD on Hosts in parallel, lines prefixed `host: `;
                  TARGET: Hosts and groups, comma-separated; exit 1 if any
-                 Host failed; --sudo runs CMD as root, the sudo password
-                 (the Host's sudo: {auth}, else auth) on ssh's stdin
-  check [--json] [TARGET]
+                 Host failed, or CMD's own exit code when TARGET is one
+                 Host; --sudo runs CMD as root, the sudo password (the
+                 Host's sudo: {auth}, else auth) on ssh's stdin
+  check [--json] [TARGET...]
                  per Host: DNS, port, then an ssh login with the key alone and
                  no prompt (a Password Host: its auth resolves; auth: prompt
                  fails); one line each; exit 1 on a failure
+  check --vault [TARGET...]
+                 is every bw: item the Hosts name in Bitwarden? Names and
+                 ids only; no Host is contacted
   web [-k] [-d BODY] [-H HEADER]... HOST [SERVICE] METHOD PATH
                  call a Host's web API with curl and the service's Login,
                  which goes to curl on stdin (login: token first POSTs it
@@ -92,7 +96,7 @@ options:
   -V, --version  print roster's version
 
 exit codes: 0 ok, 1 nothing matched or failed, 2 usage error, 3 the Inventory
-won't load.
+won't load; `run` on one Host and `ssh` pass the Host's own through.
 See roster(1) for details.
 ";
 
@@ -142,7 +146,8 @@ fn run() -> Result<(), Fail> {
     let mut long = false; // `ls --long`
     let mut filter = None;
     let mut topic = false; // `help plugins`
-    let mut target = None; // `check [TARGET]`
+    let mut targets = Vec::new(); // `check [TARGET...]`
+    let mut vault = false; // `check --vault`
     let mut action = None; // `vault unlock|lock`
     let mut dry_run = false; // `setup --dry-run`
     let mut undo = false; // `setup --undo`
@@ -165,6 +170,7 @@ fn run() -> Result<(), Fail> {
             Long("json") if matches!(command.as_deref(), Some("ls" | "run" | "check")) => {
                 json = true
             }
+            Long("vault") if command.as_deref() == Some("check") => vault = true,
             Long("long") if command.as_deref() == Some("ls") => long = true,
             Long("sudo") if command.as_deref() == Some("run") => sudo = true,
             Short(flag @ ('d' | 'H')) if command.as_deref() == Some("web") => {
@@ -205,8 +211,8 @@ fn run() -> Result<(), Fail> {
                 let inventory = open(config)?;
                 return run::run(&inventory, &target, cmd, json, sudo);
             }
-            Value(v) if command.as_deref() == Some("check") && target.is_none() => {
-                target = Some(v.string().map_err(|e| usage_error(e.to_string()))?)
+            Value(v) if command.as_deref() == Some("check") => {
+                targets.push(v.string().map_err(|e| usage_error(e.to_string()))?)
             }
             Value(v) if command.as_deref() == Some("help") && v == "plugins" && !topic => {
                 topic = true
@@ -259,9 +265,11 @@ fn run() -> Result<(), Fail> {
             print!("{}", render(&inventory.hosts));
             Ok(())
         }
+        Some("check") if vault && json => Err(usage_error("check --vault has no --json")),
+        Some("check") if vault => check::vault(&open(config)?, &targets),
         Some("check") => {
             let inventory = open(config)?;
-            check::run(&inventory, target.as_deref(), json)
+            check::run(&inventory, &targets, json)
         }
         Some("setup") => {
             let inventory = open(config)?;

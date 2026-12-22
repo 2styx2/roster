@@ -38,7 +38,7 @@ fn sync_writes_the_box_files_and_runs_no_ssh_tool() {
     assert!(read(&s, ".ssh/config").starts_with("Include ~/.ssh/config.d/roster\n"));
     assert!(read(&s, "ROSTER.md").contains("box-b"));
     assert!(read(&s, "CLAUDE.md").contains("@ROSTER.md"));
-    assert!(read(&s, ".claude/settings.json").contains("Read(~/.ssh/**)"));
+    assert!(!read(&s, ".claude/settings.json").contains("deny"));
     for log in ["ssh.log", "ssh-keygen.log", "ssh-keyscan.log"] {
         assert!(
             !s.home.join(log).exists(),
@@ -121,7 +121,7 @@ fn sync_lets_claude_ssh_from_the_users_own_settings_and_claude_false_takes_it_ou
             .contains("ROSTER.md")
     );
     assert_eq!(v["permissions"]["allow"][0], "Bash(ssh:*)");
-    assert_eq!(v["permissions"]["deny"][0], "Read(~/.ssh/**)");
+    assert!(v["permissions"].get("deny").is_none());
     // A rerun changes nothing.
     assert_eq!(s.roster(&["sync"]).stdout, "");
 
@@ -130,6 +130,5 @@ fn sync_lets_claude_ssh_from_the_users_own_settings_and_claude_false_takes_it_ou
     assert!(!s.home.join(".claude/CLAUDE.md").exists());
     assert_eq!(read(&s, ".claude/settings.json"), own);
     assert!(!read(&s, "infra/ROSTER.md").contains("You have the user's permission"));
-    // The deny rules beside roster.yml stay either way.
-    assert!(read(&s, "infra/.claude/settings.json").contains("Read(~/.ssh/**)"));
+    assert!(!s.home.join("infra/.claude").exists());
 }

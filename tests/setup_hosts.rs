@@ -262,6 +262,22 @@ fn a_commented_out_copy_of_the_key_is_not_present() {
     assert!(out.stdout.contains("installed the Box key on box-b\n"));
 }
 
+/// The Box key put there by cloud-init, say: the password isn't looked up.
+#[test]
+fn a_host_that_takes_the_box_key_never_needs_its_password() {
+    let s = sandbox("hosts-key-only");
+    s.write(
+        "roster.yml",
+        "box_name: box-a\ndefaults: {user: admin, auth: 'cmd:touch \"$HOME/asked\"; exit 1'}\n\
+         groups: {dev: {hosts: {box-b: 10.0.0.6}}}\n",
+    );
+    host(&s, "box-b", "10.0.0.6");
+    s.write("hosts/box-b/.ssh/authorized_keys", BOX_LINE);
+    let out = s.roster(&["setup"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(!s.home.join("asked").exists(), "the password was looked up");
+}
+
 #[test]
 fn a_wrong_password_is_reported_and_no_password_leaks() {
     let s = sandbox("hosts-wrong-pw");
@@ -270,8 +286,10 @@ fn a_wrong_password_is_reported_and_no_password_leaks() {
     s.write("hosts/box-b/password", "pw-something-else");
     let out = s.roster(&["setup"]);
     assert_eq!(out.code, 1, "{}", out.stderr);
-    let msg = "roster: box-b: the password from env:HOST_PW isn't accepted for admin\n  \
-               hint: update that password, or the Host's user: or auth: in roster.yml\n";
+    let msg = "roster: box-b: neither the Box key nor the password from env:HOST_PW is \
+               accepted for admin; the Host may take keys only\n  \
+               hint: install the Box key's .pub with cloud-init or by hand, or set the \
+               right auth: in roster.yml\n";
     assert!(out.stderr.contains(msg), "{}", out.stderr);
     assert!(!b.join(".ssh").exists());
     let ssh_args = read(s.home.join("ssh.log"));

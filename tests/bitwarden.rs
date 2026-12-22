@@ -451,3 +451,78 @@ fn locked_without_a_terminal_says_the_user_unlocks_it() {
     );
     assert!(!out.stderr.contains("for this run only"), "{}", out.stderr);
 }
+
+/// `check --vault`: every `bw:` reference of the chosen Hosts, by name or id.
+fn vault_check(name: &str) -> Sandbox {
+    let mut s = sandbox(name, "bw:unused");
+    s.write(
+        "roster.yml",
+        r#"
+defaults: {user: admin, auth: "bw:lab ssh"}
+groups:
+  dev:
+    hosts:
+      box-a: 10.0.0.5
+      box-b: {ip: 10.0.0.6, auth: "bw:id-b#username", sudo: {auth: "bw:twin"}}
+  lab:
+    hosts:
+      box-c:
+        ip: 10.0.0.7
+        auth: env:NOT_SET
+        services:
+          web: {port: 443, auth: "bw:box-c web"}
+          api: {port: 8443, auth: "bw:box-c web#Token"}
+"#,
+    );
+    let item = |id: &str, name: &str| {
+        format!(
+            r#"{{"id":"{id}","name":"{name}","notes":"{PASSWORD}","login":{{"password":"{PASSWORD}"}}}}"#
+        )
+    };
+    let items = [
+        item("id-a", "lab ssh"),
+        item("id-b", "other"),
+        item("id-t1", "twin"),
+        item("id-t2", "twin"),
+        item("id-c", "old box-c web"),
+    ];
+    s.set_env("FAKE_BW_ITEMS", &items.join("\n"));
+    s
+}
+
+#[test]
+fn check_vault_names_each_missing_or_ambiguous_item_and_reads_no_secret() {
+    let s = vault_check("bw-check-vault");
+    unlock(&s);
+    let out = s.roster(&["check", "--vault"]);
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    assert_eq!(
+        out.stdout,
+        "2 vault items are named \"twin\" (id-t1, id-t2): box-b sudo\n\
+         no vault item named \"box-c web\": box-c web, box-c api\n\
+         4 vault items: 2 ok, 2 failed\n"
+    );
+    assert!(!out.stdout.contains(PASSWORD) && !out.stderr.contains(PASSWORD));
+    let log = read(&s, "bw.log");
+    let calls: Vec<_> = log.lines().skip(1).collect();
+    assert_eq!(calls, ["list items --nointeraction"], "one call, no `get`");
+    assert!(!s.home.join("ssh.log").exists(), "no Host is contacted");
+
+    let out = s.roster(&["check", "box-a", "--vault"]);
+    assert_eq!(
+        (out.code, out.stdout.as_str()),
+        (0, "1 vault item: 1 ok, 0 failed\n")
+    );
+}
+
+#[test]
+fn check_vault_says_when_the_vault_is_locked_and_takes_no_json() {
+    let s = vault_check("bw-check-vault-locked");
+    let out = s.roster(&["check", "--vault"]);
+    assert_eq!((out.code, out.stdout.as_str()), (1, ""));
+    assert_eq!(
+        out.stderr,
+        "roster: check: Bitwarden is locked\n  hint: run `roster vault unlock`\n"
+    );
+    assert_eq!(s.roster(&["check", "--vault", "--json"]).code, 2);
+}

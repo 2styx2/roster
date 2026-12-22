@@ -230,8 +230,23 @@ fn each_ssh_failure_is_one_plain_line_and_a_hint() {
 fn a_commands_own_stderr_is_shown_labelled() {
     let s = sandbox("run-own-stderr");
     let out = s.roster(&["run", "box-a", "--", "echo oops >&2; exit 3"]);
-    assert_eq!(out.code, 1);
+    assert_eq!(out.code, 3);
     assert_eq!(out.stderr, "box-a: oops\nroster: run: failed on box-a\n");
+}
+
+/// One Host named: its exit code is roster's. A group, even of one, exits 1,
+/// and so does ssh's own failure (255).
+#[test]
+fn a_single_hosts_exit_code_is_rosters() {
+    let mut s = sandbox("run-exit-code");
+    let code = |s: &Sandbox, args: &[&str]| s.roster(&[&["run"][..], args].concat()).code;
+    assert_eq!(code(&s, &["box-a", "--", "exit 0"]), 0);
+    assert_eq!(code(&s, &["box-a", "--", "exit 3"]), 3);
+    assert_eq!(code(&s, &["--json", "box-a", "--", "exit 254"]), 254);
+    assert_eq!(code(&s, &["box-a,box-b", "--", "exit 3"]), 1);
+    assert_eq!(code(&s, &["lab", "--", "exit 3"]), 1);
+    s.set_env("FAKE_SSH_DOWN", "box-a");
+    assert_eq!(code(&s, &["box-a", "--", "exit 3"]), 1);
 }
 
 #[test]
@@ -338,7 +353,7 @@ fn sudo_sandbox(name: &str) -> Sandbox {
 fn run_sudo_sends_the_sudo_password_on_stdin_and_runs_as_root() {
     let mut s = sudo_sandbox("run-sudo");
     s.set_env("LAB_SUDO", SUDO_PASSWORD);
-    let out = s.roster(&["run", "--sudo", "box-a", "--", "echo", "$USER", "\"it's\""]);
+    let out = s.roster(&["run", "--sudo", "box-a", "--", "echo $USER \"it's\""]);
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert_eq!(out.stdout, "box-a: root it's\n");
     let log = std::fs::read_to_string(s.home.join("ssh.log")).unwrap();
@@ -350,10 +365,39 @@ fn run_sudo_sends_the_sudo_password_on_stdin_and_runs_as_root() {
 }
 
 #[test]
+fn run_sudo_hands_each_word_over_as_it_was_given() {
+    let mut s = sudo_sandbox("run-sudo-words");
+    s.set_env("LAB_SUDO", SUDO_PASSWORD);
+    let run = |cmd: &[&str]| {
+        let out = s.roster(&[&["run", "--json", "--sudo", "box-a", "--"][..], cmd].concat());
+        let doc: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
+        let host = &doc["hosts"][0];
+        (host["exit"].as_i64(), host["stdout"].clone())
+    };
+    let words = [
+        "a  b",
+        "it's",
+        "\"q\"",
+        "$USER `id`",
+        "back\\slash",
+        "two\nlines",
+        "",
+        "*",
+        ";",
+        "end",
+    ];
+    let (exit, stdout) = run(&[&["printf", "<%s>"][..], &words].concat());
+    let want: String = words.iter().map(|w| format!("<{w}>")).collect();
+    assert_eq!((exit, stdout), (Some(0), want.into()));
+    let (exit, stdout) = run(&["sh", "-c", "echo \"a b\"; exit 3"]);
+    assert_eq!((exit, stdout), (Some(3), "a b\n".into()));
+}
+
+#[test]
 fn the_sudo_auth_cascades_and_a_wrong_password_fails_that_host() {
     let mut s = sudo_sandbox("run-sudo-cascade");
     s.set_env("OWN_SUDO", SUDO_PASSWORD);
-    let out = s.roster(&["run", "--sudo", "lab", "--", "echo", "$USER"]);
+    let out = s.roster(&["run", "--sudo", "lab", "--", "echo $USER"]);
     assert_eq!(out.code, 1);
     assert_eq!(out.stdout, "box-b: root\n", "box-b's own beats lab's");
     assert_eq!(
@@ -364,7 +408,7 @@ fn the_sudo_auth_cascades_and_a_wrong_password_fails_that_host() {
     );
     s.set_env("OWN_SUDO", "pw-wrong-made-up");
     s.set_env("DEFAULT_SUDO", SUDO_PASSWORD);
-    let out = s.roster(&["run", "--sudo", "box-c", "--", "echo", "$USER"]);
+    let out = s.roster(&["run", "--sudo", "box-c", "--", "echo $USER"]);
     assert_eq!((out.code, out.stdout.as_str()), (0, "box-c: root\n"));
 }
 
@@ -381,7 +425,7 @@ fn without_sudo_auth_the_hosts_auth_is_used_and_each_reference_resolves_once() {
     );
     s.set_env("FAKE_SSH_RUN", "1");
     s.set_env("FAKE_SUDO_PASSWORD", SUDO_PASSWORD);
-    let out = s.roster(&["run", "--sudo", "lab", "--", "echo", "$USER"]);
+    let out = s.roster(&["run", "--sudo", "lab", "--", "echo $USER"]);
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert_eq!(sorted(&out.stdout), ["box-a: root", "box-b: root"]);
     let resolved = std::fs::read_to_string(s.home.join("resolved")).unwrap();
@@ -398,7 +442,7 @@ fn a_key_auth_runs_sudo_n_for_nopasswd() {
     );
     s.set_env("FAKE_SSH_RUN", "1");
     let out = s.roster(&["run", "--sudo", "box-a", "--", "id"]);
-    assert_eq!(out.code, 1);
+    assert_eq!(out.code, 1, "sudo's own exit code");
     assert_eq!(
         out.stderr,
         "roster: box-a: sudo needs a password\n  \
@@ -406,7 +450,7 @@ fn a_key_auth_runs_sudo_n_for_nopasswd() {
          roster: run: failed on box-a\n"
     );
     s.set_env("FAKE_SUDO_NOPASSWD", "1");
-    let out = s.roster(&["run", "--sudo", "box-a", "--", "echo", "$USER"]);
+    let out = s.roster(&["run", "--sudo", "box-a", "--", "echo $USER"]);
     assert_eq!((out.code, out.stdout.as_str()), (0, "box-a: root\n"));
     let log = std::fs::read_to_string(s.home.join("sudo.log")).unwrap();
     assert!(
@@ -419,13 +463,7 @@ fn a_key_auth_runs_sudo_n_for_nopasswd() {
 fn the_sudo_password_is_masked_in_text_and_json() {
     let mut s = sudo_sandbox("run-sudo-mask");
     s.set_env("LAB_SUDO", SUDO_PASSWORD);
-    let echo = [
-        "echo",
-        "got:$FAKE_SUDO_PASSWORD;",
-        "echo",
-        "$FAKE_SUDO_PASSWORD",
-        ">&2",
-    ];
+    let echo = ["echo got:$FAKE_SUDO_PASSWORD; echo $FAKE_SUDO_PASSWORD >&2"];
     let args = [&["run", "--sudo", "box-a", "--"][..], &echo].concat();
     let out = s.roster(&args);
     assert_eq!(out.code, 0, "{}", out.stderr);
@@ -455,7 +493,7 @@ fn a_password_host_logs_in_through_askpass_and_sudo_never_leaks() {
     s.set_env("FAKE_SSH_RUN", "1");
     s.set_env("FAKE_SSH_ASKPASS", "admin@10.0.0.9's password: ");
     s.set_env("FAKE_SUDO_PASSWORD", SUDO_PASSWORD);
-    let out = s.roster(&["run", "--sudo", "net", "--", "echo", "$USER"]);
+    let out = s.roster(&["run", "--sudo", "net", "--", "echo $USER"]);
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert_eq!(out.stdout, "sw-01: root\n");
     let got = std::fs::read_to_string(s.home.join("askpass.got")).unwrap();

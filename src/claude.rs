@@ -1,12 +1,12 @@
 //! What Claude reads: `ROSTER.md`, the `@ROSTER.md` import in `CLAUDE.md`,
-//! and the settings that keep Claude out of `~/.ssh`.
+//! and the settings that let Claude log in to the Hosts.
 
 use crate::inventory::{Host, Inventory};
 
 /// More Hosts than this and ROSTER.md gives a summary instead of the table.
 pub const INLINE_LIMIT: usize = 60;
 
-/// The rules every `.claude/settings.json` beside roster.yml must deny.
+/// Rules roster 0.7.13 and older denied Claude: only ever taken out now.
 pub const DENY: [&str; 2] = ["Read(~/.ssh/**)", "Edit(~/.ssh/**)"];
 
 /// With `claude: true`: the user's own settings allow these without asking.
@@ -28,7 +28,7 @@ This machine already has access to the Hosts below. Never ask the user for an ad
 - To run a command as root: `roster run --sudo <name> -- <command>` (for example `roster run --sudo box-a -- systemctl restart nginx`). roster gives sudo its password itself.
 
 ## Rules
-- Never read, print or copy private keys (`~/.ssh/`), and never try to retrieve passwords: don't run `bw` or any other password-manager command yourself.
+- Never read, print or copy private keys (in `~/.ssh/`; its config, known_hosts and `.pub` files are fine to read and edit), and never try to retrieve passwords: don't run `bw` or any other password-manager command yourself.
 - Never ask for or handle a password or token: never echo a password into `sudo` or use `sudo -S` yourself, and never call a web API with `curl` and credentials yourself. Use `roster run --sudo` and `roster web`.
 - If roster says the vault is locked, tell the user; they unlock it in their own terminal with `roster vault unlock`.
 - Ask before changing state on a Host: restarts, installs, deletes, config edits, writes to databases.
@@ -198,12 +198,12 @@ pub const USER: [Rules; 3] = [
     ("autoMode", "allow", &AUTO),
 ];
 
-/// The list beside roster.yml (a project's settings; auto mode ignores it).
+/// The list older rosters wrote beside roster.yml.
 pub const LOCAL: [Rules; 1] = [("permissions", "deny", &DENY)];
 
-/// The settings with (`on`) or without each list's rules, every other key
-/// kept (keys come out sorted). A list left empty goes, then its section; "" when
-/// nothing is left at all. `$defaults` (auto mode's own rules) is added
+/// The settings with (`on`) or without each list's rules (`DENY`'s always
+/// without), every other key kept (keys come out sorted). A list left empty
+/// goes, then its section; "" when nothing is left at all. `$defaults` (auto mode's own rules) is added
 /// with the rest but never removed, and a list of only `$defaults` counts as
 /// empty. None: nothing to change. Err: not a JSON object.
 pub fn rules(old: Option<&str>, on: bool, lists: &[Rules]) -> Result<Option<String>, ()> {
@@ -215,6 +215,7 @@ pub fn rules(old: Option<&str>, on: bool, lists: &[Rules]) -> Result<Option<Stri
     let top = data.as_object_mut().ok_or(())?;
     let mut changed = old.is_none();
     for &(section, list, want) in lists {
+        let on = on && want != DENY;
         if !on && !top.contains_key(section) {
             continue;
         }

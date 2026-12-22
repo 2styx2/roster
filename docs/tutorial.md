@@ -72,7 +72,7 @@ git clone https://github.com/2styx2/roster ~/src/roster
 cd ~/src/roster
 make deps                   # system packages (apt, dnf or pacman) and bw
 make install                # into ~/.local, no sudo
-roster --version            # roster 0.7.13
+roster --version            # roster 0.8.0
 ```
 
 `make install` puts three files under `~/.local`:
@@ -190,11 +190,13 @@ roster run box-a,sw-01 -- hostname
 roster run --sudo lab -- systemctl restart nginx   # as root: roster gives sudo its password
 roster check                 # can I reach every Host? DNS, port, login
 roster check box-a           # why can't I reach this one?
+roster check box-a sw-01 lab # several Hosts and groups at once
+roster check --vault         # does every bw: name in roster.yml exist in Bitwarden?
 roster web box-a GET /api/health   # call a Host's web API with its stored login
 roster web box-a api POST /api/v1/jobs -d '{"name": "backup"}'   # name the service, send a body
 ```
 
-`run --sudo` takes the sudo password from the Host's `sudo: {auth: REF}` (set it on the Host, its group or `defaults`, like any other field), else from its `auth`. With `auth: key` (no password), it runs `sudo -n`, which works where sudoers says `NOPASSWD`.
+`run --sudo` takes the sudo password from the Host's `sudo: {auth: REF}` (set it on the Host, its group or `defaults`, like any other field), else from its `auth`. With `auth: key` (no password), it runs `sudo -n`, which works where sudoers says `NOPASSWD`. Several words run exactly as given; for pipes, `&&` or `$VARIABLES`, give one quoted line: `roster run --sudo box-a -- 'cd /srv && ls | wc -l'`. The command never gets your stdin.
 
 In the picker:
 
@@ -323,7 +325,7 @@ links:
 - **Web logins:** curl gets the login on its stdin, a token login's JSON body and token too.
 - **sudo passwords:** `run --sudo` writes the password to ssh's stdin, where sudo reads it, and shows it as `********` if a command prints it.
 - **The unlocked vault:** it lives in the kernel keyring, never on disk, and expires after 12 hours. Processes running as you can read it; other users can't. That access is what lets your cron import from the vault.
-- **Claude:** it gets `ROSTER.md` and may run roster commands, but its settings block it from reading `~/.ssh`, and roster never prints a secret.
+- **Claude:** it gets `ROSTER.md` and may run roster commands. It may read and edit `~/.ssh`, with a written rule never to read, print or copy a private key; no setting enforces that. roster never prints a secret.
 
 ## 11. Troubleshooting
 
@@ -333,13 +335,14 @@ links:
 | `roster: vault unlock: can't ask for the password: no terminal` | No terminal to ask on (a script, or an editor's command box). | Run `roster vault unlock` in a real terminal. |
 | `roster: vault unlock: no master password given` | Enter came before the password. | Run it again. |
 | `roster: vault unlock: keyctl isn't installed, …` | keyutils is missing, so the unlock can't be kept. | `sudo apt install keyutils`. |
-| `roster: HOST: no vault item named "X"` | No Bitwarden item has that name. | Fix the `auth: bw:X` name, or use `bw:ID` with the item's id. |
+| `roster: HOST: no vault item named "X"` | No Bitwarden item has that name. | Fix the `auth: bw:X` name, or use `bw:ID` with the item's id. `roster check --vault` finds them all. |
 | `roster: sync: vault import skipped: Bitwarden is locked` | The 12-hour unlock ran out, or was never done. | `roster vault unlock`. |
 | `skipped vault item 'X ssh': its first URI has no address` | The item's URI is empty or unusable. | Put the address in the item's URI. |
 | A Host shows `unreviewed` | `defaults` say `reviewed: false`, and nobody has reviewed it. | Set `reviewed: true` on it once you trust it. |
 | `roster: HOST: can't reach 10.0.0.5:22 (timed out)` | Network, firewall or VPN. | `roster check HOST` shows each step; fix the route. roster can't. |
 | `roster: HOST: ssh isn't listening on 10.0.0.5:22` | The Host is up but refuses ssh on that port. | Check the Host's `port`, and that sshd runs there. |
 | `roster: HOST: the Box key isn't accepted for admin` | The key isn't installed, or the account changed. | `roster setup`, or fix the Host's `user`. |
+| `roster: HOST: neither the Box key nor the password from bw:ITEM is accepted for admin; …` | `setup` couldn't log in to install the key. The Host may have password logins off. | Add `~/.ssh/roster_ed25519.pub` to the Host's `authorized_keys` (cloud-init, or by hand), or fix `auth`. |
 | `roster: HOST: the host key of 10.0.0.5:22 has changed since roster recorded it` | The Host was rebuilt, or something sits in between. | If it was rebuilt: the `ssh-keygen -R` line in the hint, then `roster setup`. |
 | `roster: HOST: sudo rejected the password from bw:ITEM` | The sudo password in that item is wrong. | Update the item, or give the Host its own `sudo: {auth: "bw:ITEM"}`. |
 | `roster: HOST: sudo needs a password` | The Host's `auth` is a key, and sudoers wants a password. | Give the Host `sudo: {auth: "bw:ITEM"}`. |

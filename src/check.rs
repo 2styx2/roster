@@ -1,11 +1,11 @@
-//! `roster check [TARGET]`: for each Host, does its name resolve, does its
+//! `roster check [TARGET...]`: for each Host, does its name resolve, does its
 //! port answer, and does a login work with no prompt: with the Box key alone
 //! on a fresh connection, or for a Password Host, does its vault reference
 //! resolve? A Host that would ask for a password fails. One line per Host,
-//! or one JSON document.
+//! or one JSON document. `--vault` checks the `bw:` references instead.
 
 use crate::inventory::{Host, Inventory};
-use crate::{Fail, errors, vault};
+use crate::{Fail, bw, errors, vault};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::process::Stdio;
 use std::time::Duration;
@@ -108,11 +108,18 @@ fn login(host: &Host) -> Result<(), String> {
     }
 }
 
-pub fn run(inv: &Inventory, target: Option<&str>, json: bool) -> Result<(), Fail> {
-    let hosts = match target {
-        Some(target) => inv.targets(target)?,
-        None => inv.hosts.iter().collect(),
-    };
+/// The Hosts `targets` name, all of them with none, in Inventory order.
+fn chosen<'a>(inv: &'a Inventory, targets: &[String]) -> Result<Vec<&'a Host>, Fail> {
+    let mut hosts: Vec<_> = inv.hosts.iter().collect();
+    if !targets.is_empty() {
+        let named = inv.targets(&targets.join(","))?;
+        hosts.retain(|h| named.iter().any(|n| n.name == h.name));
+    }
+    Ok(hosts)
+}
+
+pub fn run(inv: &Inventory, targets: &[String], json: bool) -> Result<(), Fail> {
+    let hosts = chosen(inv, targets)?;
     // Vault references one at a time, so a `cmd:` unlock never races another.
     let mut memo = vault::Memo::default();
     let jobs: Vec<_> = hosts.iter().map(|h| (*h, auth(h, &mut memo))).collect();
@@ -138,11 +145,56 @@ pub fn run(inv: &Inventory, target: Option<&str>, json: bool) -> Result<(), Fail
         let s = if n == 1 { "" } else { "s" };
         println!("{n} Host{s}: {} ok, {failed} failed", n - failed);
     }
+    done(failed)
+}
+
+fn done(failed: usize) -> Result<(), Fail> {
+    let msg = String::new();
     match failed {
         0 => Ok(()),
-        _ => Err(Fail {
-            code: 1,
-            msg: String::new(),
-        }),
+        _ => Err(Fail { code: 1, msg }),
     }
+}
+
+/// `check --vault`: is each `bw:` item the Hosts name in the vault, once, by
+/// its exact name or id? One line per item that isn't, with who names it.
+pub fn vault(inv: &Inventory, targets: &[String]) -> Result<(), Fail> {
+    let mut items: Vec<(&str, Vec<String>)> = Vec::new();
+    for h in chosen(inv, targets)? {
+        for (at, reference) in h.refs() {
+            let Some(item) = reference.strip_prefix("bw:") else {
+                continue;
+            };
+            let item = item.split('#').next().unwrap_or_default();
+            let user = format!("{} {at}", h.name);
+            match items.iter_mut().find(|(i, _)| *i == item) {
+                Some((_, users)) => users.push(user),
+                None => items.push((item, vec![user])),
+            }
+        }
+    }
+    let known = match items.is_empty() {
+        true => Vec::new(),
+        false => bw::names().map_err(|e| Fail {
+            code: 1,
+            msg: format!("check: {e}"),
+        })?,
+    };
+    let mut failed = 0;
+    for (item, users) in &items {
+        let named = known.iter().filter(|k| k.name == *item);
+        let ids: Vec<_> = named.map(|k| k.id.as_str()).collect();
+        let why = match ids.len() {
+            1 => continue,
+            0 if known.iter().any(|k| k.id == *item) => continue,
+            0 => format!("no vault item named \"{item}\""),
+            n => format!("{n} vault items are named \"{item}\" ({})", ids.join(", ")),
+        };
+        failed += 1;
+        println!("{why}: {}", users.join(", "));
+    }
+    let n = items.len();
+    let s = if n == 1 { "" } else { "s" };
+    println!("{n} vault item{s}: {} ok, {failed} failed", n - failed);
+    done(failed)
 }
