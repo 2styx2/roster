@@ -318,6 +318,8 @@ const DOCUMENTED: &[&str] = &[
     ".BI \"can't resolve \" NAME",
     ".BI \"the Box key isn't accepted for \" USER",
     ".BI \"the password from \" REF \" isn't accepted for \" USER",
+    ".BI \"neither the Box key nor the password from \" REF",
+    "never looks the password up",
     "has changed since roster recorded it",
     "ssh\\-keygen \\-R '",
     "isn't known",

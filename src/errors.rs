@@ -107,6 +107,16 @@ pub fn ssh(h: &Host, auth: Option<&str>, stderr: &str) -> String {
     }
     if has("Permission denied") {
         return match auth {
+            // Only setup gives an Enrolled Host a password, once its key failed.
+            Some(auth) if h.enroll => hint(
+                format!(
+                    "neither the Box key nor the password from {auth} is accepted for {}; \
+                     the Host may take keys only",
+                    h.user
+                ),
+                "install the Box key's .pub with cloud-init or by hand, \
+                 or set the right auth: in roster.yml",
+            ),
             Some(auth) => hint(
                 format!("the password from {auth} isn't accepted for {}", h.user),
                 "update that password, or the Host's user: or auth: in roster.yml",

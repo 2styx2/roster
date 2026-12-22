@@ -2057,9 +2057,19 @@ or check the Host's
 .BR user: .
 .TP
 .BI "the password from " REF " isn't accepted for " USER
-A Password Host, or
+A Password Host.
+.TP
+.BI "neither the Box key nor the password from " REF " is accepted for " USER "; the Host may take keys only"
 .B setup
-installing the Box key with the vault password.
+tried to install the Box key with the vault password.
+A Host that turns password logins off refuses even the right one.
+Hint: install the Box key's
+.I .pub
+with cloud-init or by hand, or set the right
+.BR auth: .
+Once the Box key logs in,
+.B setup
+never looks the password up.
 .TP
 .BI "the host key of " ADDR:PORT " has changed since roster recorded it"
 Hint: if the Host was rebuilt, remove the old key with
