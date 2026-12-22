@@ -144,7 +144,9 @@ const DOCUMENTED: &[&str] = &[
     "\"stderr\"",
     "\"host\"",
     // check (ticket #13)
-    ".BI \"check \" [TARGET]",
+    ".BI \"check \" [TARGET...]",
+    "a Host named twice is checked once",
+    "printed in Inventory",
     ".B check \\-\\-json",
     "system resolver",
     "5 seconds",

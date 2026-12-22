@@ -72,7 +72,7 @@ commands:
                  Host failed, or CMD's own exit code when TARGET is one
                  Host; --sudo runs CMD as root, the sudo password (the
                  Host's sudo: {auth}, else auth) on ssh's stdin
-  check [--json] [TARGET]
+  check [--json] [TARGET...]
                  per Host: DNS, port, then an ssh login with the key alone and
                  no prompt (a Password Host: its auth resolves; auth: prompt
                  fails); one line each; exit 1 on a failure
@@ -143,7 +143,7 @@ fn run() -> Result<(), Fail> {
     let mut long = false; // `ls --long`
     let mut filter = None;
     let mut topic = false; // `help plugins`
-    let mut target = None; // `check [TARGET]`
+    let mut targets = Vec::new(); // `check [TARGET...]`
     let mut action = None; // `vault unlock|lock`
     let mut dry_run = false; // `setup --dry-run`
     let mut undo = false; // `setup --undo`
@@ -206,8 +206,8 @@ fn run() -> Result<(), Fail> {
                 let inventory = open(config)?;
                 return run::run(&inventory, &target, cmd, json, sudo);
             }
-            Value(v) if command.as_deref() == Some("check") && target.is_none() => {
-                target = Some(v.string().map_err(|e| usage_error(e.to_string()))?)
+            Value(v) if command.as_deref() == Some("check") => {
+                targets.push(v.string().map_err(|e| usage_error(e.to_string()))?)
             }
             Value(v) if command.as_deref() == Some("help") && v == "plugins" && !topic => {
                 topic = true
@@ -262,7 +262,7 @@ fn run() -> Result<(), Fail> {
         }
         Some("check") => {
             let inventory = open(config)?;
-            check::run(&inventory, target.as_deref(), json)
+            check::run(&inventory, &targets, json)
         }
         Some("setup") => {
             let inventory = open(config)?;

@@ -80,7 +80,7 @@ roster \- know your network: list and reach the Hosts in roster.yml
 .IR FILE ]
 .B check
 .RB [ \-\-json ]
-.RI [ TARGET ]
+.RI [ TARGET ...]
 .br
 .B roster
 .RB [ \-c
@@ -1077,11 +1077,13 @@ Skipped Hosts are not listed. The exit status is as without
 .BR \-\-json .
 .RE
 .TP
-.BI "check " [TARGET]
+.BI "check " [TARGET...]
 Explain why a Host can't be reached, or show the fleet's health at a glance.
+Each
 .I TARGET
 is as for
-.BR run ;
+.BR run ,
+and a Host named twice is checked once;
 with none, every Host in the Inventory is checked.
 Each Host goes through these stages in order, stopping at the first that
 fails:
@@ -1136,8 +1138,7 @@ then
 or put the password in the vault.
 .RE
 .IP
-Hosts are checked in parallel, at most 32 at once, and printed in
-.I TARGET
+Hosts are checked in parallel, at most 32 at once, and printed in Inventory
 order, one line each, then a summary:
 .RS
 .PP

@@ -190,6 +190,7 @@ roster run box-a,sw-01 -- hostname
 roster run --sudo lab -- systemctl restart nginx   # as root: roster gives sudo its password
 roster check                 # can I reach every Host? DNS, port, login
 roster check box-a           # why can't I reach this one?
+roster check box-a sw-01 lab # several Hosts and groups at once
 roster web box-a GET /api/health   # call a Host's web API with its stored login
 roster web box-a api POST /api/v1/jobs -d '{"name": "backup"}'   # name the service, send a body
 ```
