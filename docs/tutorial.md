@@ -342,6 +342,7 @@ links:
 | `roster: HOST: can't reach 10.0.0.5:22 (timed out)` | Network, firewall or VPN. | `roster check HOST` shows each step; fix the route. roster can't. |
 | `roster: HOST: ssh isn't listening on 10.0.0.5:22` | The Host is up but refuses ssh on that port. | Check the Host's `port`, and that sshd runs there. |
 | `roster: HOST: the Box key isn't accepted for admin` | The key isn't installed, or the account changed. | `roster setup`, or fix the Host's `user`. |
+| `roster: HOST: neither the Box key nor the password from bw:ITEM is accepted for admin; …` | `setup` couldn't log in to install the key. The Host may have password logins off. | Add `~/.ssh/roster_ed25519.pub` to the Host's `authorized_keys` (cloud-init, or by hand), or fix `auth`. |
 | `roster: HOST: the host key of 10.0.0.5:22 has changed since roster recorded it` | The Host was rebuilt, or something sits in between. | If it was rebuilt: the `ssh-keygen -R` line in the hint, then `roster setup`. |
 | `roster: HOST: sudo rejected the password from bw:ITEM` | The sudo password in that item is wrong. | Update the item, or give the Host its own `sudo: {auth: "bw:ITEM"}`. |
 | `roster: HOST: sudo needs a password` | The Host's `auth` is a key, and sudoers wants a password. | Give the Host `sudo: {auth: "bw:ITEM"}`. |
