@@ -6,11 +6,4 @@ if [ "$1" = passwd ] && [ "$2" = root ]; then
   echo "root:x:0:0:root:$HOME/.fakeroot:/bin/sh"
   exit 0
 fi
-# `getent ahosts [--] NAME`: the addresses $HOME/ahosts lists for NAME (lines
-# `NAME ADDRESS`), as getent prints them; none: exit 2.
-if [ "$1" = ahosts ] && [ -f "$HOME/ahosts" ]; then
-  [ "$2" = -- ] && shift
-  awk -v n="$2" '$1 == n { print $2 "  STREAM " n; f = 1 } END { exit !f * 2 }' "$HOME/ahosts"
-  exit
-fi
 exit 2

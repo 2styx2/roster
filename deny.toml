@@ -1,5 +1,4 @@
 # cargo-deny: advisories, licenses, sources, and the crate allowlist.
-# The whole workspace (roster and roster-server) is checked.
 # Direct dependencies allowed: lexopt, serde (derive), serde_norway,
 # serde_json, zeroize. A new crate needs the owner's yes in its PR.
 
@@ -25,7 +24,6 @@ wildcards = "deny"
 # crates first, then what they pull in.
 allow = [
     "roster",
-    "roster-server",
     # allowlisted
     "lexopt",
     "serde",

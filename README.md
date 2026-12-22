@@ -14,9 +14,7 @@ curl -fsSL https://raw.githubusercontent.com/2styx2/roster/main/scripts/bootstra
 less bootstrap.sh && sh bootstrap.sh
 ```
 
-From a clone: `make deps` installs the dependencies, and `make install` installs roster and roster-server, the completion and both man pages into `~/.local` (or `sudo make install PREFIX=/usr/local`). If Tab doesn't complete `roster` in a new shell, `make autocomplete` installs the completion and sources it from `~/.bashrc` (once; `make uninstall` takes the line out).
-
-To share roster from one machine (a Server), `sh scripts/server-install.sh` makes the service user, installs both binaries into `/usr/local` and writes an sshd drop-in for that user only; `--undo` removes it all. See [tutorial section 13](docs/tutorial.md#13-a-server-roster-for-hosts-without-the-vault) and roster-server(1).
+From a clone: `make deps` installs the dependencies, and `make install` installs roster, its completion and its man page into `~/.local` (or `sudo make install PREFIX=/usr/local`). If Tab doesn't complete `roster` in a new shell, `make autocomplete` installs the completion and sources it from `~/.bashrc` (once; `make uninstall` takes the line out).
 
 By default `roster setup` also tells Claude about your Hosts and lets it log in to them without asking: it writes an import of ROSTER.md and allow rules (including auto mode's) into your own `~/.claude`, and on each Mesh Host into the login user's and root's. Put `claude: false` at the top of `roster.yml` to leave Claude's settings alone (and take out what roster added).
 
@@ -39,7 +37,6 @@ Your password manager knows the secrets. roster knows your network: the team's H
 | `roster setup [--dry-run] [--undo]` | install your key on Hosts, record their host keys and build the Mesh (Hosts that reach each other); `--undo` takes it all back |
 | `roster vault unlock` / `lock` | unlock Bitwarden for 12 h (kept in the kernel keyring, never on disk) |
 | `roster NAME` | runs a `roster-NAME` plugin from PATH (`roster help plugins`) |
-| `roster-server unlock` / `enroll HOST` / `allow` / `revoke` / `lock` | on one Server: run roster for Callers (Hosts where Claude runs, and people's machines) in their Scope, with certificates that end with the day's vault session ([tutorial, section 13](docs/tutorial.md#13-a-server-roster-for-hosts-without-the-vault), roster-server(1)) |
 | `roster`, `roster -h`, `roster --version` | usage and version |
 
 roster is its own tool; tmux is optional. `contrib/roster.tmux` binds `prefix + g` to the picker in a popup (Tab marks several Hosts for synchronized panes). Edit it to use another key.

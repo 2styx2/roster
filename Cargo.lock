@@ -62,22 +62,13 @@ dependencies = [
 
 [[package]]
 name = "roster"
-version = "0.8.0"
+version = "0.7.13"
 dependencies = [
  "lexopt",
  "serde",
  "serde_json",
  "serde_norway",
  "zeroize",
-]
-
-[[package]]
-name = "roster-server"
-version = "0.8.0"
-dependencies = [
- "lexopt",
- "serde",
- "serde_json",
 ]
 
 [[package]]
