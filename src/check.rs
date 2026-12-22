@@ -1,4 +1,4 @@
-//! `roster check [TARGET]`: for each Host, does its name resolve, does its
+//! `roster check [TARGET...]`: for each Host, does its name resolve, does its
 //! port answer, and does a login work with no prompt: with the Box key alone
 //! on a fresh connection, or for a Password Host, does its vault reference
 //! resolve? A Host that would ask for a password fails. One line per Host,
@@ -108,11 +108,18 @@ fn login(host: &Host) -> Result<(), String> {
     }
 }
 
-pub fn run(inv: &Inventory, target: Option<&str>, json: bool) -> Result<(), Fail> {
-    let hosts = match target {
-        Some(target) => inv.targets(target)?,
-        None => inv.hosts.iter().collect(),
-    };
+/// The Hosts `targets` name, all of them with none, in Inventory order.
+fn chosen<'a>(inv: &'a Inventory, targets: &[String]) -> Result<Vec<&'a Host>, Fail> {
+    let mut hosts: Vec<_> = inv.hosts.iter().collect();
+    if !targets.is_empty() {
+        let named = inv.targets(&targets.join(","))?;
+        hosts.retain(|h| named.iter().any(|n| n.name == h.name));
+    }
+    Ok(hosts)
+}
+
+pub fn run(inv: &Inventory, targets: &[String], json: bool) -> Result<(), Fail> {
+    let hosts = chosen(inv, targets)?;
     // Vault references one at a time, so a `cmd:` unlock never races another.
     let mut memo = vault::Memo::default();
     let jobs: Vec<_> = hosts.iter().map(|h| (*h, auth(h, &mut memo))).collect();
