@@ -12,8 +12,7 @@ const REMOVE_KEY: &str = include_str!("sh/remove-key.sh");
 const OPTS: [&str; 4] = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10"];
 
 /// `setup` has set the dry-run flag; opening the Inventory scrubbed the secret variables.
-/// With `no_mesh`, each Host keeps any Mesh; only the key line goes.
-pub fn run(inv: &Inventory, no_mesh: bool) -> Result<(), Fail> {
+pub fn run(inv: &Inventory) -> Result<(), Fail> {
     let mut undone = 0;
     for (i, h) in inv.hosts.iter().enumerate() {
         let skip = |why: &str| eprintln!("roster: {}: skipped: {why}", h.name);
@@ -23,7 +22,7 @@ pub fn run(inv: &Inventory, no_mesh: bool) -> Result<(), Fail> {
             skip("a Password Host (enroll: false)");
         } else if h.os == "windows" {
             skip("os: windows; remove the Box key there by hand");
-        } else if let Err(why) = host(inv, i, no_mesh) {
+        } else if let Err(why) = host(inv, i) {
             eprintln!("roster: {}: {why}", h.name);
             undone += 1;
         }
@@ -43,9 +42,9 @@ pub fn run(inv: &Inventory, no_mesh: bool) -> Result<(), Fail> {
 /// Undo Host `i`: its Mesh, then the Box key line. A Host that refuses the
 /// Box key has nothing of this Box's that roster can reach, so it's done.
 /// When the Mesh step fails, the key line stays, so a rerun can get back in.
-fn host(inv: &Inventory, i: usize, no_mesh: bool) -> Result<(), String> {
+fn host(inv: &Inventory, i: usize) -> Result<(), String> {
     let h: &Host = &inv.hosts[i];
-    if !no_mesh && !mesh::undo(inv, i, dry()).map_err(|why| format!("Mesh: {why}"))? {
+    if !mesh::undo(inv, i, dry()).map_err(|why| format!("Mesh: {why}"))? {
         return Ok(());
     }
     let vars = [

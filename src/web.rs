@@ -1,6 +1,6 @@
 //! `roster web HOST [SERVICE] METHOD PATH`: curl calls a service's API with
-//! its stored Login. curl's argv holds nothing secret: the Login, the body
-//! and the headers go to it as a config on stdin (`-K -`).
+//! its stored Login. curl's argv holds nothing secret: the Login goes to it
+//! as a config on stdin (`-K -`).
 
 use crate::inventory::{Inventory, LOGINS, Service};
 use crate::vault::{self, Secret};
@@ -13,21 +13,14 @@ use zeroize::Zeroizing;
 /// The line curl's `-w` writes to stderr, which roster takes back.
 const MARK: &str = "roster-http-status:";
 
-/// What follows `web`: HOST [SERVICE] METHOD PATH, `-d BODY`, `-H HEADER`,
-/// `-k` and `--stdin` (the body and headers as JSON on stdin).
-#[derive(Default, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
+/// What follows `web`: HOST [SERVICE] METHOD PATH, `-d BODY`, `-H HEADER`
+/// and `-k`.
+#[derive(Default)]
 pub struct Args {
-    #[serde(skip)]
     pub words: Vec<String>,
-    #[serde(default)]
     pub body: Option<String>,
-    #[serde(default)]
     pub headers: Vec<String>,
-    #[serde(skip)]
     pub insecure: bool,
-    #[serde(skip)]
-    pub stdin: bool,
 }
 
 pub(crate) fn failed(msg: String) -> Fail {
@@ -59,17 +52,7 @@ fn origin(url: &str) -> Option<String> {
     Some(format!("{scheme}://{authority}"))
 }
 
-pub fn run(inv: &Inventory, mut args: Args) -> Result<(), Fail> {
-    if args.stdin {
-        // `{"body": B, "headers": [H, ...]}`: a body read this way is text,
-        // never `@FILE`.
-        let mut text = String::new();
-        let _ = std::io::stdin().read_to_string(&mut text);
-        let more: Args =
-            serde_json::from_str(&text).map_err(|e| usage_error(format!("--stdin: {e}")))?;
-        args.headers.extend(more.headers);
-        args.body = more.body.or(args.body);
-    }
+pub fn run(inv: &Inventory, args: Args) -> Result<(), Fail> {
     let (name, service, method, path) = match &args.words[..] {
         [h, s, m, p] => (h, Some(s), m, p),
         [h, m, p] => (h, None, m, p),
@@ -88,7 +71,7 @@ pub fn run(inv: &Inventory, mut args: Args) -> Result<(), Fail> {
         let msg = "PATH must start with / and stay on the service's origin";
         return Err(usage_error(format!("{msg}: no //, ://, .., spaces or \\")));
     }
-    if args.body.as_deref() == Some("@-") && !args.stdin {
+    if args.body.as_deref() == Some("@-") {
         return Err(usage_error(
             "-d @- can't be used: curl's stdin carries the Login",
         ));
@@ -159,10 +142,9 @@ pub fn run(inv: &Inventory, mut args: Args) -> Result<(), Fail> {
             _ => option(&mut config, "user", &[user, ":", secret.expose()]),
         }
     }
-    // The caller's headers go in the config too: argv is for all to see.
     let mut extra = Vec::new();
     for header in &args.headers {
-        option(&mut config, "header", &[header]);
+        extra.extend(["-H", header]);
     }
     // A vSphere call under /sdk: its SOAPAction, and XML unless told.
     let soap = vsphere.as_ref().filter(|_| path.starts_with("/sdk"));
@@ -181,7 +163,7 @@ pub fn run(inv: &Inventory, mut args: Args) -> Result<(), Fail> {
     }
     let mut data = Zeroizing::new(String::new());
     match args.body.as_deref() {
-        Some(file) if file.starts_with('@') && !args.stdin => extra.extend(["--data-binary", file]),
+        Some(file) if file.starts_with('@') => extra.extend(["--data-binary", file]),
         Some(body) if soap.is_some() => {
             option(&mut data, "data-raw", &[&crate::vsphere::envelope(body)]);
         }

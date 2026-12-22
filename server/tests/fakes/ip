@@ -1,9 +1,0 @@
-#!/bin/sh
-# Fake ip, for `ip -o addr show`: prints $HOME/ip.out when there is one,
-# else one made-up global address per family (no loopback).
-if [ -f "$HOME/ip.out" ]; then
-  cat "$HOME/ip.out"
-  exit 0
-fi
-echo '2: eth0    inet 192.0.2.10/24 brd 192.0.2.255 scope global eth0\       valid_lft forever preferred_lft forever'
-echo '2: eth0    inet6 2001:db8::10/64 scope global \       valid_lft forever preferred_lft forever'
