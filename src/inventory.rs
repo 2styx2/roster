@@ -150,6 +150,18 @@ impl Host {
             .any(|w| !w.is_empty() && mine.iter().any(|m| *m == w))
     }
 
+    /// Every vault reference it names, each with where: `auth`, `sudo` or
+    /// the service's name.
+    pub fn refs(&self) -> impl Iterator<Item = (&str, &str)> {
+        let own = [
+            ("auth", Some(self.auth.as_str())),
+            ("sudo", self.sudo.as_deref()),
+        ];
+        let services = self.services.iter().map(|s| (&*s.name, s.auth.as_deref()));
+        let all = own.into_iter().chain(services);
+        all.filter_map(|(at, r)| Some((at, r?)))
+    }
+
     /// How roster reaches it: `unreviewed`, `key` or `password`.
     pub fn access(&self) -> &'static str {
         match (self.reviewed, self.enroll) {
@@ -223,15 +235,8 @@ impl Inventory {
     /// services name, and Bitwarden's.
     pub fn secret_vars(&self) -> Vec<String> {
         let mut vars = vec!["BW_PASSWORD".to_string(), "BW_SESSION".to_string()];
-        for h in &self.hosts {
-            let services = h.services.iter().filter_map(|s| s.auth.as_deref());
-            let own = [Some(h.auth.as_str()), h.sudo.as_deref()];
-            for auth in own.into_iter().flatten().chain(services) {
-                if let Some(var) = auth.strip_prefix("env:") {
-                    vars.push(var.to_string());
-                }
-            }
-        }
+        let refs = self.hosts.iter().flat_map(Host::refs);
+        vars.extend(refs.filter_map(|(_, r)| r.strip_prefix("env:").map(String::from)));
         vars
     }
 

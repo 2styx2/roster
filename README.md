@@ -31,6 +31,7 @@ Your password manager knows the secrets. roster knows your network: the team's H
 | `roster ssh HOST [ARGS]` | ssh to a Host; password-only gear gets its password from the vault, never shown |
 | `roster run [--json] [--sudo] TARGET -- CMD` | run a command on Hosts and groups in parallel, each line labelled by Host; `--sudo` runs it as root |
 | `roster check [--json] [TARGET...]` | can each Host be reached: DNS, port, then login, with ssh's own error |
+| `roster check --vault [TARGET...]` | is every `bw:` item the Hosts name in Bitwarden, by name or id; only names and ids are looked at |
 | `roster web HOST [SERVICE] METHOD PATH` | call a Host's web API with its stored login (a password or a token login), which curl gets on stdin |
 | `roster sync` | import new `HOST ssh` logins from Bitwarden, then rewrite the ssh config, ROSTER.md and Claude files; touches no Host, quick enough for cron |
 | `roster add NAME --ip ADDR [...]` / `roster add --from-vault ITEM` | add a Host without hand-editing roster.yml (duplicates of an existing login are refused) |

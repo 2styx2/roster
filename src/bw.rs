@@ -257,19 +257,36 @@ pub fn unlock() -> Result<(), Fail> {
     Ok(())
 }
 
+/// The session key already in the keyring: this never prompts.
+fn unlocked() -> Result<Zeroizing<String>, String> {
+    match stored() {
+        Ok(Some(session)) => Ok(session),
+        Ok(None) => Err(errors::hint(
+            "Bitwarden is locked",
+            "run `roster vault unlock`",
+        )),
+        Err(_) => Err("keyctl isn't installed, so there's no Bitwarden session".into()),
+    }
+}
+
+/// All `check --vault` takes from an item: the parser skips the rest.
+#[derive(serde::Deserialize)]
+pub struct Named {
+    pub id: String,
+    pub name: String,
+}
+
+/// Every vault item's id and name. bw has no listing without the secrets,
+/// so its output is wiped once these are out of it.
+pub fn names() -> Result<Vec<Named>, String> {
+    let json = bw(&["list", "items"], &[("BW_SESSION", &unlocked()?)])?;
+    serde_json::from_slice(&json).map_err(|_| "bw printed something that isn't JSON".into())
+}
+
 /// The vault's items and folders as JSON, after a `bw sync`, for the import.
 /// Only a session key already in the keyring is used: this never prompts.
 pub fn list() -> Result<[Zeroizing<Vec<u8>>; 2], String> {
-    let session = match stored() {
-        Ok(Some(session)) => session,
-        Ok(None) => {
-            return Err(errors::hint(
-                "Bitwarden is locked",
-                "run `roster vault unlock`",
-            ));
-        }
-        Err(_) => return Err("keyctl isn't installed, so there's no Bitwarden session".into()),
-    };
+    let session = unlocked()?;
     let env = [("BW_SESSION", session.as_str())];
     bw(&["sync"], &env)?;
     Ok([

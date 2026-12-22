@@ -85,6 +85,12 @@ roster \- know your network: list and reach the Hosts in roster.yml
 .B roster
 .RB [ \-c
 .IR FILE ]
+.B check \-\-vault
+.RI [ TARGET ...]
+.br
+.B roster
+.RB [ \-c
+.IR FILE ]
 .B web
 .RB [ \-k ]
 .RB [ \-d
@@ -1173,6 +1179,41 @@ says why, and
 says how a Host that passed logs in, when not with a key. The exit status is as without
 .BR \-\-json .
 .RE
+.TP
+.BI "check \-\-vault " [TARGET...]
+Find broken
+.B bw:
+references before they stop a command: is each item that the Hosts'
+.BR auth ,
+.B sudo
+and services'
+.B auth
+name in the vault, exactly once, by its exact name or its id?
+No Host is contacted.
+Each item that fails gets one line, with every place that names it:
+.RS
+.PP
+.nf
+no vault item named "box\-c web": box\-c web
+2 vault items are named "lab ssh" (ID, ID): box\-a auth, box\-b sudo
+9 vault items: 7 ok, 2 failed
+.fi
+.RE
+.IP
+roster exits 1 if any item failed, else 0.
+It runs
+.B bw list items
+once and takes only each item's name and id from it.
+bw can't list items without their passwords, so roster's parser skips
+everything else, and the output is wiped from memory; no secret is kept or shown.
+So a
+.BI # FIELD
+the item lacks isn't found here, nor is a wrong password.
+The vault must be unlocked: if not, it says
+.B Bitwarden is locked
+and never asks.
+There is no
+.BR \-\-json .
 .TP
 .B vault unlock
 Unlock Bitwarden once for the day.
