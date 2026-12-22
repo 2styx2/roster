@@ -1,6 +1,6 @@
 #!/bin/sh
 # Fake curl: appends its argv to $HOME/curl.log, one argument per line then
-# a blank line, and its parent's argv to curl.parent; saves its stdin to $HOME/curl.stdin (the only file a test
+# a blank line; saves its stdin to $HOME/curl.stdin (the only file a test
 # credential may land in) and its environment to curl.env. Prints
 # $FAKE_CURL_BODY, then the -w format as curl would with the status
 # $FAKE_CURL_STATUS (200); $FAKE_CURL_EXIT (0) fails as curl does, with
@@ -13,8 +13,6 @@
 # any, with the status in N.status (200), and also saves its stdin to
 # curl.stdin.N: a scripted run of several calls.
 for a in "$@"; do printf '%s\n' "$a"; done >>"$HOME/curl.log"
-# Its parent's argv too (roster's), NUL-separated as /proc keeps it.
-cat "/proc/$PPID/cmdline" >>"$HOME/curl.parent" 2>/dev/null
 echo >>"$HOME/curl.log"
 fmt='' url=''
 while [ $# -gt 0 ]; do

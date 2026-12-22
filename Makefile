@@ -1,6 +1,4 @@
-# roster: build from source and install the binaries (roster and roster-server,
-# and roster-remote, the client a Person Caller runs),
-# roster's bash completion and both man pages.
+# roster: build from source and install the binary, bash completion and man page.
 #
 #   make install                          # into ~/.local (no sudo)
 #   sudo make install PREFIX=/usr/local   # for every user
@@ -19,12 +17,9 @@ all:
 
 install: all
 	install -Dm755 target/release/roster $(BINDIR)/roster
-	install -Dm755 target/release/roster-server $(BINDIR)/roster-server
-	install -Dm755 server/src/sh/roster-remote.sh $(BINDIR)/roster-remote
 	install -Dm644 contrib/roster.bash $(COMPDIR)/roster
 	install -Dm644 roster.1 $(MANDIR)/roster.1
-	install -Dm644 server/roster-server.1 $(MANDIR)/roster-server.1
-	@echo "installed roster and roster-server into $(PREFIX); open a new shell for Tab completion"
+	@echo "installed roster into $(PREFIX); open a new shell for Tab completion"
 
 # Tab completion without relying on bash-completion finding it: install the
 # file and source it from ~/.bashrc, once.
@@ -39,8 +34,7 @@ autocomplete:
 	fi
 
 uninstall:
-	rm -f $(BINDIR)/roster $(BINDIR)/roster-server $(BINDIR)/roster-remote $(COMPDIR)/roster \
-		$(MANDIR)/roster.1 $(MANDIR)/roster-server.1
+	rm -f $(BINDIR)/roster $(COMPDIR)/roster $(MANDIR)/roster.1
 	@if [ -f $(BASHRC) ] && grep -qxF '$(SOURCE)' $(BASHRC); then \
 		grep -vxF '$(SOURCE)' $(BASHRC) >$(BASHRC).roster-tmp; \
 		cat $(BASHRC).roster-tmp >$(BASHRC); rm -f $(BASHRC).roster-tmp; \
