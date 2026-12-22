@@ -106,22 +106,27 @@ pub fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Ve
 }
 
 /// `sudo -S -p '' -- sh -c 'exec </dev/null; CMD'`, the password read from
-/// stdin; without one, `sudo -n` (for NOPASSWD).
+/// stdin; without one, `sudo -n` (for NOPASSWD). A CMD of one word is a shell
+/// line, as ssh takes it; of several, each arrives as it was given.
 fn as_root(cmd: &[OsString], password: bool) -> Vec<OsString> {
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
     let flags: &[u8] = if password { b"-S -p ''" } else { b"-n" };
-    let mut line = [b"sudo ", flags, b" -- sh -c 'exec </dev/null;"].concat();
+    let mut inner = b"exec </dev/null;".to_vec();
     for word in cmd {
-        line.push(b' ');
-        for &b in word.as_bytes() {
-            match b {
-                b'\'' => line.extend(b"'\\''"),
-                _ => line.push(b),
-            }
+        inner.push(b' ');
+        match cmd.len() {
+            1 => inner.extend(word.as_bytes()),
+            _ => inner.extend(quoted(word.as_bytes())),
         }
     }
-    line.push(b'\'');
+    let line = [b"sudo ", flags, b" -- sh -c ", &quoted(&inner)].concat();
     vec![OsString::from_vec(line)]
+}
+
+/// `word` single-quoted for sh.
+fn quoted(word: &[u8]) -> Vec<u8> {
+    let parts: Vec<_> = word.split(|&b| b == b'\'').collect();
+    [b"'", &parts.join(&b"'\\''"[..])[..], b"'"].concat()
 }
 
 /// Run CMD on one Host, streaming its lines (or collecting them for JSON).

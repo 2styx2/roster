@@ -194,7 +194,7 @@ roster web box-a GET /api/health   # call a Host's web API with its stored login
 roster web box-a api POST /api/v1/jobs -d '{"name": "backup"}'   # name the service, send a body
 ```
 
-`run --sudo` takes the sudo password from the Host's `sudo: {auth: REF}` (set it on the Host, its group or `defaults`, like any other field), else from its `auth`. With `auth: key` (no password), it runs `sudo -n`, which works where sudoers says `NOPASSWD`.
+`run --sudo` takes the sudo password from the Host's `sudo: {auth: REF}` (set it on the Host, its group or `defaults`, like any other field), else from its `auth`. With `auth: key` (no password), it runs `sudo -n`, which works where sudoers says `NOPASSWD`. Several words run exactly as given; for pipes, `&&` or `$VARIABLES`, give one quoted line: `roster run --sudo box-a -- 'cd /srv && ls | wc -l'`. The command never gets your stdin.
 
 In the picker:
 

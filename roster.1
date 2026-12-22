@@ -994,12 +994,28 @@ Run
 as root.
 The command the Host gets is
 .B sudo \-S \-p '' \-\- sh \-c 'exec </dev/null; CMD'
-.RI ( CMD
-single-quoted, with each ' as '\e''), and the sudo password and a newline
+(single-quoted, with each ' as '\e''), and the sudo password and a newline
 go to ssh's stdin, never argv; sudo reads that line and
 .I CMD
 runs with stdin from
-.IR /dev/null .
+.IR /dev/null :
+roster's own stdin never reaches it, so copy a file over first
+.RB ( scp )
+instead of piping it in.
+.IP
+A
+.I CMD
+of several words runs as exactly those words, whatever is in them:
+.BR "roster run \-\-sudo box\-a \-\- sh \-c 'echo \(dqa b\(dq; exit 3'" .
+A
+.I CMD
+of one word is a line for root's shell:
+.BR "roster run \-\-sudo box\-a \-\- 'cd /srv && ls | wc \-l'" .
+(Without
+.BR \-\-sudo ,
+ssh joins the words with spaces and the Host's shell splits them again;
+switches and Windows Hosts have no sh to quote for.)
+.IP
 The password comes from the Host's
 .B sudo: {auth: REF}
 (see
