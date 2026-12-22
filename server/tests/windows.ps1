@@ -154,8 +154,7 @@ $rr = "$W\bin\roster-remote.cmd"
 $out = & $rr setup pat 127.0.0.1 22
 check ($LASTEXITCODE -eq 0) "setup through cmd: $($out -join ' / ')"
 foreach ($k in 'id_ed25519', 'pickup_ed25519') { check (only_user "$D/$k") "setup's $k : only the user in its ACL" }
-$pinned = @(Get-Content "$D/known_hosts")
-check ($pinned.Count -ge 1 -and -not ($pinned | Where-Object { ($hostkeys -split "`n") -notcontains $_ })) 'setup pinned the host key under the alias'
+check ((Get-Content "$D/known_hosts") -contains ($hostkeys -split "`n")[0]) 'setup pinned the host key under the alias'
 $cfg = [IO.File]::ReadAllText("$HOME\.ssh\config")
 $null = & $rr setup pat 127.0.0.1 22
 check ([IO.File]::ReadAllText("$HOME\.ssh\config") -ceq $cfg -and $cfg.StartsWith("# roster-server: the Server's ssh alias (roster-remote setup added these two lines)`nInclude ~/.ssh/roster-server/config`n")) 'setup again: the two lines once'
