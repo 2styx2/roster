@@ -46,7 +46,7 @@ This machine already has access to the Hosts below. Never ask the user for an ad
 - To run a command as root: `roster run --sudo <name> -- <command>` (for example `roster run --sudo box-a -- systemctl restart nginx`). roster gives sudo its password itself.
 
 ## Rules
-- Never read, print or copy private keys (`~/.ssh/`), and never try to retrieve passwords: don't run `bw` or any other password-manager command yourself.
+- Never read, print or copy private keys (in `~/.ssh/`; its config, known_hosts and `.pub` files are fine to read and edit), and never try to retrieve passwords: don't run `bw` or any other password-manager command yourself.
 - Never ask for or handle a password or token: never echo a password into `sudo` or use `sudo -S` yourself, and never call a web API with `curl` and credentials yourself. Use `roster run --sudo` and `roster web`.
 - If roster says the vault is locked, tell the user; they unlock it in their own terminal with `roster vault unlock`.
 - Ask before changing state on a Host: restarts, installs, deletes, config edits, writes to databases.
@@ -130,56 +130,55 @@ fn a_new_claude_md_is_just_the_import() {
     assert_eq!(mode(&path), 0o644);
 }
 
+/// roster up to 0.7.13 denied Claude `~/.ssh`: those rules go, beside
+/// roster.yml and in the user's own settings; the user's own rules stay.
 #[test]
-fn settings_deny_ssh_merged_into_what_was_there() {
-    let s = Sandbox::new("claude-settings-merge");
+fn setup_takes_out_the_ssh_deny_rules_it_once_wrote() {
+    let s = Sandbox::new("claude-settings-undeny");
     s.write("net/roster.yml", INVENTORY);
-    s.write(
-        "net/.claude/settings.json",
-        r#"{"model": "x", "permissions": {"allow": ["Bash(ls)"], "deny": ["Read(~/.ssh/**)"]}, "env": {"A": "1"}}"#,
-    );
+    let old = r#"{"model": "x", "permissions": {"allow": ["Bash(ls)"], "deny": ["Read(~/.ssh/**)", "Bash(rm:*)", "Edit(~/.ssh/**)"]}}"#;
+    s.write("net/.claude/settings.json", old);
+    s.write(".claude/settings.json", old);
     let out = s.roster(&["-c", "net/roster.yml", "setup"]);
     assert_eq!(out.code, 0, "{}", out.stderr);
-    let text = std::fs::read_to_string(s.home.join("net/.claude/settings.json")).unwrap();
-    let got: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let want = serde_json::json!({
-        "model": "x",
-        "env": {"A": "1"},
-        "permissions": {
-            "allow": ["Bash(ls)"],
-            "deny": ["Read(~/.ssh/**)", "Edit(~/.ssh/**)"],
-        },
-    });
-    assert_eq!(got, want);
-    assert!(text.ends_with("}\n"), "{text}");
-    // The user's own ~/.claude gets the rules that let Claude log in.
-    let own = std::fs::read_to_string(s.home.join(".claude/settings.json")).unwrap();
-    assert!(own.contains("Bash(ssh:*)"), "{own}");
-}
-
-#[test]
-fn new_settings_hold_only_the_deny_rules() {
-    let s = Sandbox::new("claude-settings-new");
-    s.write("net/roster.yml", INVENTORY);
-    let out = s.roster(&["-c", "net/roster.yml", "setup"]);
-    assert_eq!(out.code, 0, "{}", out.stderr);
-    let text = std::fs::read_to_string(s.home.join("net/.claude/settings.json")).unwrap();
+    let read = |rel: &str| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(s.home.join(rel)).unwrap()).unwrap()
+    };
     assert_eq!(
-        text,
-        "{\n  \"permissions\": {\n    \"deny\": [\n      \"Read(~/.ssh/**)\",\n      \"Edit(~/.ssh/**)\"\n    ]\n  }\n}\n"
+        read("net/.claude/settings.json"),
+        serde_json::json!({
+            "model": "x",
+            "permissions": {"allow": ["Bash(ls)"], "deny": ["Bash(rm:*)"]},
+        })
     );
+    let own = read(".claude/settings.json");
+    assert_eq!(
+        own["permissions"]["deny"],
+        serde_json::json!(["Bash(rm:*)"])
+    );
+    assert_eq!(own["permissions"]["allow"][1], "Bash(ssh:*)");
+    assert_eq!(s.roster(&["-c", "net/roster.yml", "setup"]).stdout, "");
 }
 
 #[test]
-fn settings_that_already_deny_are_left_byte_for_byte() {
-    let s = Sandbox::new("claude-settings-done");
+fn setup_writes_no_settings_beside_roster_yml_and_drops_one_left_empty() {
+    let s = Sandbox::new("claude-settings-none");
     s.write("net/roster.yml", INVENTORY);
-    let mine = r#"{"permissions":{"deny":["Edit(~/.ssh/**)","Read(~/.ssh/**)"]}}"#;
-    s.write("net/.claude/settings.json", mine);
     let out = s.roster(&["-c", "net/roster.yml", "setup"]);
     assert_eq!(out.code, 0, "{}", out.stderr);
-    let text = std::fs::read_to_string(s.home.join("net/.claude/settings.json")).unwrap();
-    assert_eq!(text, mine);
+    assert!(!s.home.join("net/.claude").exists());
+    let own = std::fs::read_to_string(s.home.join(".claude/settings.json")).unwrap();
+    assert!(
+        own.contains("Bash(ssh:*)") && !own.contains("deny"),
+        "{own}"
+    );
+    let path = s.write(
+        "net/.claude/settings.json",
+        r#"{"permissions":{"deny":["Edit(~/.ssh/**)","Read(~/.ssh/**)"]}}"#,
+    );
+    let out = s.roster(&["-c", "net/roster.yml", "setup"]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(!path.exists());
 }
 
 #[test]

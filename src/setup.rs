@@ -217,14 +217,15 @@ fn ssh_config(inv: &Inventory) -> Result<(), Fail> {
     Ok(())
 }
 
-/// ROSTER.md, the CLAUDE.md import and the deny rules, beside roster.yml;
-/// then the user's own `~/.claude`: an import of that ROSTER.md and the
-/// rules that let Claude ssh to the Hosts, or neither with `claude: false`.
+/// ROSTER.md and the CLAUDE.md import, beside roster.yml, less the deny
+/// rules older rosters put there; then the user's own `~/.claude`: an import
+/// of that ROSTER.md and the rules that let Claude ssh to the Hosts, or
+/// neither with `claude: false`.
 fn claude_files(inv: &Inventory) -> Result<(), Fail> {
     let dir = &beside_inventory(inv);
     save(&dir.join("ROSTER.md"), &claude::roster_md(inv), 0o644)?;
     import(&dir.join("CLAUDE.md"), true, "@ROSTER.md")?;
-    settings(&dir.join(".claude/settings.json"), true, &claude::LOCAL)?;
+    settings(&dir.join(".claude/settings.json"), false, &claude::LOCAL)?;
     let user = home().join(".claude");
     let line = format!("@{}", dir.join("ROSTER.md").display());
     import(&user.join("CLAUDE.md"), inv.claude, &line)?;

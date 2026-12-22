@@ -325,7 +325,7 @@ links:
 - **Web logins:** curl gets the login on its stdin, a token login's JSON body and token too.
 - **sudo passwords:** `run --sudo` writes the password to ssh's stdin, where sudo reads it, and shows it as `********` if a command prints it.
 - **The unlocked vault:** it lives in the kernel keyring, never on disk, and expires after 12 hours. Processes running as you can read it; other users can't. That access is what lets your cron import from the vault.
-- **Claude:** it gets `ROSTER.md` and may run roster commands, but its settings block it from reading `~/.ssh`, and roster never prints a secret.
+- **Claude:** it gets `ROSTER.md` and may run roster commands. It may read and edit `~/.ssh`, with a written rule never to read, print or copy a private key; no setting enforces that. roster never prints a secret.
 
 ## 11. Troubleshooting
 

@@ -99,6 +99,7 @@ const DOCUMENTED: &[&str] = &[
     ".claude/settings.json",
     "Read(~/.ssh/**)",
     "Edit(~/.ssh/**)",
+    "They are taken out now",
     "isn't valid JSON",
     // Password Hosts: vault references and askpass (ticket #10)
     ".SH VAULT",

@@ -243,7 +243,7 @@ fn setup_forms_the_web_with_v070_files_and_a_rerun_changes_nothing() {
                 "{}",
                 f.display()
             );
-            assert_eq!(v["permissions"]["deny"][0], "Read(~/.ssh/**)");
+            assert!(v["permissions"].get("deny").is_none());
             assert_eq!(v["autoMode"]["allow"][0], "$defaults");
             assert_eq!(mode(&f), 0o600);
         }

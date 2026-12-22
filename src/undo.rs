@@ -68,7 +68,7 @@ fn host(inv: &Inventory, i: usize) -> Result<(), String> {
 }
 
 /// The ssh config and its Include, the known_hosts file, ROSTER.md, the
-/// CLAUDE.md import and the deny rules. The Box key stays.
+/// CLAUDE.md import and the rules for Claude. The Box key stays.
 fn box_files(inv: &Inventory) -> Result<(), Fail> {
     let ssh = home().join(".ssh");
     let conf = ssh.join("config.d/roster");
