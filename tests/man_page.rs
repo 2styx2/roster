@@ -137,6 +137,8 @@ const DOCUMENTED: &[&str] = &[
     "ConnectTimeout=10",
     "At most 32 Hosts",
     "roster: run: failed on",
+    "own exit code instead",
+    "even a group of one",
     "\"exit\"",
     "\"stdout\"",
     "\"stderr\"",

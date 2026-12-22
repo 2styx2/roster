@@ -230,8 +230,23 @@ fn each_ssh_failure_is_one_plain_line_and_a_hint() {
 fn a_commands_own_stderr_is_shown_labelled() {
     let s = sandbox("run-own-stderr");
     let out = s.roster(&["run", "box-a", "--", "echo oops >&2; exit 3"]);
-    assert_eq!(out.code, 1);
+    assert_eq!(out.code, 3);
     assert_eq!(out.stderr, "box-a: oops\nroster: run: failed on box-a\n");
+}
+
+/// One Host named: its exit code is roster's. A group, even of one, exits 1,
+/// and so does ssh's own failure (255).
+#[test]
+fn a_single_hosts_exit_code_is_rosters() {
+    let mut s = sandbox("run-exit-code");
+    let code = |s: &Sandbox, args: &[&str]| s.roster(&[&["run"][..], args].concat()).code;
+    assert_eq!(code(&s, &["box-a", "--", "exit 0"]), 0);
+    assert_eq!(code(&s, &["box-a", "--", "exit 3"]), 3);
+    assert_eq!(code(&s, &["--json", "box-a", "--", "exit 254"]), 254);
+    assert_eq!(code(&s, &["box-a,box-b", "--", "exit 3"]), 1);
+    assert_eq!(code(&s, &["lab", "--", "exit 3"]), 1);
+    s.set_env("FAKE_SSH_DOWN", "box-a");
+    assert_eq!(code(&s, &["box-a", "--", "exit 3"]), 1);
 }
 
 #[test]
@@ -427,7 +442,7 @@ fn a_key_auth_runs_sudo_n_for_nopasswd() {
     );
     s.set_env("FAKE_SSH_RUN", "1");
     let out = s.roster(&["run", "--sudo", "box-a", "--", "id"]);
-    assert_eq!(out.code, 1);
+    assert_eq!(out.code, 1, "sudo's own exit code");
     assert_eq!(
         out.stderr,
         "roster: box-a: sudo needs a password\n  \

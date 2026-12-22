@@ -77,10 +77,15 @@ pub fn run(
         .zip(&outcomes)
         .filter(|(_, o)| o.exit != Some(0));
     let failed: Vec<_> = failed.map(|(h, _)| h.name.as_str()).collect();
+    // One Host named (not a group): its exit code, unless ssh itself failed.
+    let code = match outcomes[0].exit {
+        Some(c @ 1..=254) if hosts[0].name == target => c as u8,
+        _ => 1,
+    };
     match failed.is_empty() {
         true => Ok(()),
         false => Err(Fail {
-            code: 1,
+            code,
             msg: format!("run: failed on {}", failed.join(", ")),
         }),
     }
