@@ -443,7 +443,7 @@ roster-remote web box-a GET /api/health  # needs the web grant
 
 The output, `--json` and exit codes are roster's. The Server adds three exit codes: 75 means it is locked or the certificate has expired, so tell the user; 77 means refused on purpose, such as a Host outside the Scope; 65 means malformed input. On a Host that has roster, `roster remote ls` does the same as `roster-remote ls`. Plain ssh works for simple commands: `ssh -n roster-server ls --json`.
 
-The `--sudo` and `--web` grants are off for every Caller until you give them, with enroll or allow (`roster-server enroll app-dev --web`). Running enroll again without `--scope`, `--sudo` or `--web` keeps the Caller's Scope and grants (`--scope` gives the whole new Scope); allow sets the whole Caller, so allow again without `--web` takes it away.
+The `--sudo` and `--web` grants are off for every Caller until you give them, with enroll or allow (`roster-server enroll app-dev --web`). Running enroll again without `--web` keeps a web grant; allow sets the whole Caller, so allow again without `--web` takes it away.
 
 ### A Person Caller
 
@@ -505,7 +505,7 @@ After a change that renames, moves or removes anything, check:
 
 1. `roster-server ls`: is each Scope entry still a group or Host in `roster ls`?
 2. For any that changed, run `roster-server enroll HOST --scope NEW` or `roster-server allow NAME --key FILE --scope NEW`.
-3. Run `roster-server enroll HOST` again for Host Callers whose Hosts changed (it keeps their Scope and grants). Their `ROSTER-SERVER.md` lists the Hosts as they were at enroll.
+3. Run `roster-server enroll HOST` again for Host Callers whose Hosts changed. Their `ROSTER-SERVER.md` lists the Hosts as they were at enroll.
 4. `roster-server log` shows refusals that tell you a Caller lost a Host it needs.
 
 ## Teaching it: a 30-minute session
