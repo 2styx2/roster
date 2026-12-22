@@ -69,8 +69,9 @@ commands:
   run [--json] [--sudo] TARGET -- CMD
                  run CMD on Hosts in parallel, lines prefixed `host: `;
                  TARGET: Hosts and groups, comma-separated; exit 1 if any
-                 Host failed; --sudo runs CMD as root, the sudo password
-                 (the Host's sudo: {auth}, else auth) on ssh's stdin
+                 Host failed, or CMD's own exit code when TARGET is one
+                 Host; --sudo runs CMD as root, the sudo password (the
+                 Host's sudo: {auth}, else auth) on ssh's stdin
   check [--json] [TARGET]
                  per Host: DNS, port, then an ssh login with the key alone and
                  no prompt (a Password Host: its auth resolves; auth: prompt
@@ -92,7 +93,7 @@ options:
   -V, --version  print roster's version
 
 exit codes: 0 ok, 1 nothing matched or failed, 2 usage error, 3 the Inventory
-won't load.
+won't load; `run` on one Host and `ssh` pass the Host's own through.
 See roster(1) for details.
 ";
 

@@ -987,6 +987,15 @@ roster exits 1 if any Host failed (a non-zero exit, a signal, or ssh that
 couldn't start), after
 .BI "roster: run: failed on " "HOST" ", ..."
 on stderr; else 0.
+When
+.I TARGET
+is one Host's name, roster exits with
+.IR CMD 's
+own exit code instead:
+.B "roster run box\-a \-\- 'exit 3'"
+exits 3.
+ssh's 255 (it couldn't connect or log in) is still 1.
+A group exits 1 if any Host failed, even a group of one.
 .TP
 .B run \-\-sudo
 Run
@@ -2185,6 +2194,11 @@ can't be made.
 A plugin's exit status, and ssh's for
 .BR "roster ssh" ,
 is passed through unchanged.
+So is a command's for
+.B run
+on one Host, where 2, 3 and 126 may then be the command's own: only then is
+the last line on stderr
+.BI "roster: run: failed on " HOST .
 .SH ENVIRONMENT
 .TP
 .B BW_PASSWORD
