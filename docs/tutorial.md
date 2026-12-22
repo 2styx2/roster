@@ -191,6 +191,7 @@ roster run --sudo lab -- systemctl restart nginx   # as root: roster gives sudo 
 roster check                 # can I reach every Host? DNS, port, login
 roster check box-a           # why can't I reach this one?
 roster check box-a sw-01 lab # several Hosts and groups at once
+roster check --vault         # does every bw: name in roster.yml exist in Bitwarden?
 roster web box-a GET /api/health   # call a Host's web API with its stored login
 roster web box-a api POST /api/v1/jobs -d '{"name": "backup"}'   # name the service, send a body
 ```
@@ -334,7 +335,7 @@ links:
 | `roster: vault unlock: can't ask for the password: no terminal` | No terminal to ask on (a script, or an editor's command box). | Run `roster vault unlock` in a real terminal. |
 | `roster: vault unlock: no master password given` | Enter came before the password. | Run it again. |
 | `roster: vault unlock: keyctl isn't installed, …` | keyutils is missing, so the unlock can't be kept. | `sudo apt install keyutils`. |
-| `roster: HOST: no vault item named "X"` | No Bitwarden item has that name. | Fix the `auth: bw:X` name, or use `bw:ID` with the item's id. |
+| `roster: HOST: no vault item named "X"` | No Bitwarden item has that name. | Fix the `auth: bw:X` name, or use `bw:ID` with the item's id. `roster check --vault` finds them all. |
 | `roster: sync: vault import skipped: Bitwarden is locked` | The 12-hour unlock ran out, or was never done. | `roster vault unlock`. |
 | `skipped vault item 'X ssh': its first URI has no address` | The item's URI is empty or unusable. | Put the address in the item's URI. |
 | A Host shows `unreviewed` | `defaults` say `reviewed: false`, and nobody has reviewed it. | Set `reviewed: true` on it once you trust it. |

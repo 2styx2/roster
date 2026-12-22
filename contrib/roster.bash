@@ -19,7 +19,7 @@ _roster() {
 	ls) words='--json --long' ;;
 	setup) words='--dry-run --undo -v --verbose' ;;
 	run) words='--json --sudo' ;;
-	check) words=--json ;;
+	check) words='--json --vault' ;;
 	web) words='-k -d -H' ;;
 	vault) words='unlock lock' ;;
 	help) words=plugins ;;

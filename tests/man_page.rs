@@ -161,6 +161,10 @@ const DOCUMENTED: &[&str] = &[
     "\"error\"",
     "\"note\"",
     "Hosts: 2 ok, 1 failed",
+    ".BI \"check \\-\\-vault \" [TARGET...]",
+    ".B check \\-\\-vault",
+    "vault items: 7 ok, 2 failed",
+    "takes only each item's name and id",
     // sync (ticket #21)
     ".B sync",
     "never contacts a Host and never makes a key",
